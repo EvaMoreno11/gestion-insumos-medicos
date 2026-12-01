@@ -26,6 +26,8 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 /**
  * Dibuja la nota de pedido en Excel (.xlsx) con Apache POI, lista para imprimir en A4.
  * Si es "Solo tabla", la hoja tiene únicamente la tabla de productos con el total.
+ * Antes del lote y del vencimiento van las celdas "LOTE:" y "VCTO:": al copiar la fila para facturar en
+ * MiFact (descripción, presentación, laboratorio, lote y vencimiento) se copian también esas palabras.
  * Los totales son fórmulas, pero se guardan ya calculados para que también se vean
  * en visores que no recalculan (por ejemplo, la vista previa del iPhone).
  */
@@ -38,11 +40,12 @@ final class NotaPedidoExcel {
     private static final byte[] GRIS_TEXTO = { 0x59, 0x59, 0x59 };
     private static final byte[] BLANCO = { (byte) 0xFF, (byte) 0xFF, (byte) 0xFF };
 
-    // N° | Descripción | Presentación | Laboratorio | Lote | F.V. | Cant. | Precio | Total
+    // N° | Descripción | Presentación | Laboratorio | "LOTE:" | Lote | "VCTO:" | F.V. | Cant. | Precio | Total
     // Total con espacio para montos de hasta 6 cifras: en Excel un número que no cabe se ve como "#####"
-    private static final double[] ANCHOS = { 4.5, 31, 13, 13.5, 11, 8.5, 6.5, 9, 12 };
-    private static final String[] TITULOS = { "N°", "DESCRIPCIÓN", "PRESENTACIÓN", "LABORATORIO", "LOTE", "F.V.",
+    private static final double[] ANCHOS = { 4.5, 25.5, 13, 13.5, 6.5, 11, 7, 8.5, 6.5, 9, 12 };
+    private static final String[] TITULOS = { "N°", "DESCRIPCIÓN", "PRESENTACIÓN", "LABORATORIO", "LOTE", null, "F.V.", null,
             "CANT.", "PRECIO\n(inc. IGV)", "TOTAL\n(inc. IGV)" };
+    private static final int ULTIMA_COLUMNA = 10; // Total
     private static final int FILA_TITULOS_NOTA = 8; // fila 9 de Excel, debajo del encabezado
     private static final float ALTO_FILA = 30f;
 
@@ -89,17 +92,17 @@ final class NotaPedidoExcel {
         XSSFRow fila2 = fila(1, 22);
         hoja.addMergedRegion(new CellRangeAddress(0, 0, 0, 4));
         hoja.addMergedRegion(new CellRangeAddress(1, 1, 0, 4));
-        hoja.addMergedRegion(new CellRangeAddress(0, 0, 6, 8));
-        hoja.addMergedRegion(new CellRangeAddress(1, 1, 6, 8));
+        hoja.addMergedRegion(new CellRangeAddress(0, 0, 8, ULTIMA_COLUMNA));
+        hoja.addMergedRegion(new CellRangeAddress(1, 1, 8, ULTIMA_COLUMNA));
 
         celda(fila1, 0, nota.negocio(), estilo(fuente(15, true, AZUL), HorizontalAlignment.LEFT, null, false));
         celda(fila2, 0, nota.negocioContacto(), estilo(fuente(10, false, GRIS_TEXTO), HorizontalAlignment.LEFT, null, false));
 
         XSSFCellStyle titulo = estilo(fuente(12, true, BLANCO), HorizontalAlignment.CENTER, AZUL, true);
         XSSFCellStyle numero = estilo(fuente(12, true, null), HorizontalAlignment.CENTER, null, true);
-        for (int c = 6; c <= 8; c++) {
-            celda(fila1, c, c == 6 ? "NOTA DE PEDIDO" : null, titulo);
-            celda(fila2, c, c == 6 ? (nota.esBorrador() ? "BORRADOR" : "N° " + nota.numero()) : null, numero);
+        for (int c = 8; c <= ULTIMA_COLUMNA; c++) {
+            celda(fila1, c, c == 8 ? "NOTA DE PEDIDO" : null, titulo);
+            celda(fila2, c, c == 8 ? (nota.esBorrador() ? "BORRADOR" : "N° " + nota.numero()) : null, numero);
         }
     }
 
@@ -128,7 +131,7 @@ final class NotaPedidoExcel {
                 etiquetaYValor(fila, 0, deLaIzquierda.get(i)[0], deLaIzquierda.get(i)[1], estilo);
             }
             if (i < deLaDerecha.size()) {
-                hoja.addMergedRegion(new CellRangeAddress(r, r, 4, 8));
+                hoja.addMergedRegion(new CellRangeAddress(r, r, 4, ULTIMA_COLUMNA));
                 etiquetaYValor(fila, 4, deLaDerecha.get(i)[0], deLaDerecha.get(i)[1], estilo);
             }
         }
@@ -146,6 +149,8 @@ final class NotaPedidoExcel {
         for (int c = 0; c < TITULOS.length; c++) {
             celda(titulos, c, TITULOS[c], estiloTitulo);
         }
+        hoja.addMergedRegion(new CellRangeAddress(filaTitulos, filaTitulos, 4, 5));
+        hoja.addMergedRegion(new CellRangeAddress(filaTitulos, filaTitulos, 6, 7));
 
         XSSFFont normal = fuente(10, false, null);
         XSSFCellStyle centro = estilo(normal, HorizontalAlignment.CENTER, null, true);
@@ -165,18 +170,21 @@ final class NotaPedidoExcel {
             celda(fila, 1, f.descripcion(), texto);
             celda(fila, 2, f.presentacion(), texto);
             celda(fila, 3, f.laboratorio(), texto);
-            celda(fila, 4, f.lote(), centro);
-            celda(fila, 5, f.vencimiento(), centro);
-            XSSFCell cantidad = fila.createCell(6);
+            // Sin lote o sin vencimiento, la palabra tampoco va (no queda un "LOTE:" suelto)
+            celda(fila, 4, tiene(f.lote()) ? "LOTE:" : null, centro);
+            celda(fila, 5, f.lote(), centro);
+            celda(fila, 6, tiene(f.vencimiento()) ? "VCTO:" : null, centro);
+            celda(fila, 7, f.vencimiento(), centro);
+            XSSFCell cantidad = fila.createCell(8);
             cantidad.setCellStyle(centro);
             cantidad.setCellValue(f.cantidad());
-            XSSFCell precio = fila.createCell(7);
+            XSSFCell precio = fila.createCell(9);
             precio.setCellStyle(dinero);
-            XSSFCell total = fila.createCell(8);
+            XSSFCell total = fila.createCell(ULTIMA_COLUMNA);
             total.setCellStyle(dinero);
             if (f.precio() != null) {
                 precio.setCellValue(f.precio().doubleValue());
-                total.setCellFormula("ROUND(G" + (r + 1) + "*H" + (r + 1) + ",2)");
+                total.setCellFormula("ROUND(I" + (r + 1) + "*J" + (r + 1) + ",2)");
             }
         }
 
@@ -184,21 +192,21 @@ final class NotaPedidoExcel {
         int ultimaDeDatos = r + 1;
         XSSFRow filaTotal = fila(++r, ALTO_FILA);
         // "TOTAL S/" en F.V. + Cant. y el monto en Precio + Total: así un total grande se ve completo
-        hoja.addMergedRegion(new CellRangeAddress(r, r, 5, 6));
         hoja.addMergedRegion(new CellRangeAddress(r, r, 7, 8));
+        hoja.addMergedRegion(new CellRangeAddress(r, r, 9, ULTIMA_COLUMNA));
         XSSFCellStyle etiqueta = estilo(fuente(12, true, null), HorizontalAlignment.RIGHT, GRIS_CLARO, true);
         XSSFCellStyle valor = estilo(fuente(12, true, null), HorizontalAlignment.RIGHT, GRIS_CLARO, true);
         valor.setDataFormat(libro.createDataFormat().getFormat("#,##0.00"));
-        for (int c = 5; c <= 6; c++) {
-            celda(filaTotal, c, c == 5 ? "TOTAL S/" : null, etiqueta);
+        for (int c = 7; c <= 8; c++) {
+            celda(filaTotal, c, c == 7 ? "TOTAL S/" : null, etiqueta);
         }
-        celda(filaTotal, 8, null, valor); // parte de la celda unida: lleva el mismo fondo y borde
-        XSSFCell total = filaTotal.createCell(7);
+        celda(filaTotal, ULTIMA_COLUMNA, null, valor); // parte de la celda unida: lleva el mismo fondo y borde
+        XSSFCell total = filaTotal.createCell(9);
         total.setCellStyle(valor);
         if (nota.filas().isEmpty()) {
             total.setCellValue(0);
         } else {
-            total.setCellFormula("SUM(I" + primera + ":I" + ultimaDeDatos + ")");
+            total.setCellFormula("SUM(K" + primera + ":K" + ultimaDeDatos + ")");
         }
         return r;
     }
@@ -212,8 +220,8 @@ final class NotaPedidoExcel {
         hoja.setFitToPage(true);
         hoja.setAutobreaks(true);
         hoja.setHorizontallyCenter(true);
-        hoja.setRepeatingRows(new CellRangeAddress(filaTitulos, filaTitulos, 0, 8)); // títulos en cada hoja
-        libro.setPrintArea(0, 0, 8, 0, ultimaFila);
+        hoja.setRepeatingRows(new CellRangeAddress(filaTitulos, filaTitulos, 0, ULTIMA_COLUMNA)); // títulos en cada hoja
+        libro.setPrintArea(0, 0, ULTIMA_COLUMNA, 0, ultimaFila);
         hoja.setMargin(PageMargin.LEFT, 0.35);
         hoja.setMargin(PageMargin.RIGHT, 0.35);
         hoja.setMargin(PageMargin.TOP, 0.5);
@@ -222,6 +230,10 @@ final class NotaPedidoExcel {
     }
 
     // ------------------------------------------------------------------ utilidades
+
+    private static boolean tiene(String valor) {
+        return valor != null && !valor.isBlank();
+    }
 
     private XSSFRow fila(int indice, float alto) {
         XSSFRow fila = hoja.createRow(indice);

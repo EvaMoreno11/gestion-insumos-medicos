@@ -430,17 +430,17 @@ class PedidoControllerTest extends IntegracionTest {
             Sheet hoja = libro.getSheetAt(0);
             Row total = null;
             for (Row fila : hoja) {
-                if (fila.getCell(5) != null && "TOTAL S/".equals(fila.getCell(5).toString())) {
+                if (fila.getCell(7) != null && "TOTAL S/".equals(fila.getCell(7).toString())) {
                     total = fila;
                 }
             }
             assertThat(total).as("fila del total").isNotNull();
             int filaTotal = total.getRowNum();
-            assertThat(total.getCell(7).getNumericCellValue()).isCloseTo(122500, within(0.001));
+            assertThat(total.getCell(9).getNumericCellValue()).isCloseTo(122500, within(0.001));
             assertThat(hoja.getMergedRegions()).anySatisfy(region -> {
                 assertThat(region.getFirstRow()).isEqualTo(filaTotal);
-                assertThat(region.getFirstColumn()).isEqualTo(7);
-                assertThat(region.getLastColumn()).isEqualTo(8);
+                assertThat(region.getFirstColumn()).isEqualTo(9);
+                assertThat(region.getLastColumn()).isEqualTo(10);
             });
         }
     }
@@ -465,7 +465,7 @@ class PedidoControllerTest extends IntegracionTest {
         byte[] borrador = mockMvc.perform(get(URL + "/{id}/nota.xlsx", pedido)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
         try (XSSFWorkbook libro = new XSSFWorkbook(new ByteArrayInputStream(borrador))) {
-            assertThat(libro.getSheetAt(0).getRow(1).getCell(6).getStringCellValue()).isEqualTo("BORRADOR");
+            assertThat(libro.getSheetAt(0).getRow(1).getCell(8).getStringCellValue()).isEqualTo("BORRADOR");
         }
 
         postJson(URL + "/" + pedido + "/despachar", "")
@@ -499,31 +499,43 @@ class PedidoControllerTest extends IntegracionTest {
         try (XSSFWorkbook libro = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
             Sheet hoja = libro.getSheetAt(0);
             assertThat(hoja.getRow(0).getCell(0).getStringCellValue()).isEqualTo("Distribuidora Demo");
-            assertThat(hoja.getRow(1).getCell(6).getStringCellValue()).isEqualTo("N° 0001-007323");
+            assertThat(hoja.getRow(1).getCell(8).getStringCellValue()).isEqualTo("N° 0001-007323");
             assertThat(hoja.getRow(3).getCell(0).getStringCellValue()).isEqualTo("Cliente:  Botica Demo");
 
             Row lote1 = hoja.getRow(9);   // fila 10 de Excel: primer lote del ítem 1
             assertThat(lote1.getCell(0).getNumericCellValue()).isEqualTo(1);
             assertThat(lote1.getCell(1).getStringCellValue()).isEqualTo("Jeringa 5 ml");
             assertThat(lote1.getCell(2).getStringCellValue()).isEqualTo("Caja x 100");
-            assertThat(lote1.getCell(4).getStringCellValue()).isEqualTo("J-VIEJO");
-            assertThat(lote1.getCell(5).getStringCellValue()).isEqualTo("07/2026");
-            assertThat(lote1.getCell(6).getNumericCellValue()).isEqualTo(3);
-            assertThat(lote1.getCell(7).getNumericCellValue()).isEqualTo(9.78);
-            assertThat(lote1.getCell(8).getNumericCellValue()).isCloseTo(29.34, within(0.001)); // fórmula ya calculada
+            // "LOTE:" y "VCTO:" antes de cada valor, para que se copien al facturar
+            assertThat(lote1.getCell(4).getStringCellValue()).isEqualTo("LOTE:");
+            assertThat(lote1.getCell(5).getStringCellValue()).isEqualTo("J-VIEJO");
+            assertThat(lote1.getCell(6).getStringCellValue()).isEqualTo("VCTO:");
+            assertThat(lote1.getCell(7).getStringCellValue()).isEqualTo("07/2026");
+            assertThat(lote1.getCell(8).getNumericCellValue()).isEqualTo(3);
+            assertThat(lote1.getCell(9).getNumericCellValue()).isEqualTo(9.78);
+            assertThat(lote1.getCell(10).getNumericCellValue()).isCloseTo(29.34, within(0.001)); // fórmula ya calculada
+            assertThat(hoja.getRow(8).getCell(4).getStringCellValue()).isEqualTo("LOTE"); // título sobre las dos columnas
+            assertThat(hoja.getMergedRegions()).anySatisfy(region -> {
+                assertThat(region.getFirstRow()).isEqualTo(8);
+                assertThat(region.getFirstColumn()).isEqualTo(6);
+                assertThat(region.getLastColumn()).isEqualTo(7);
+            });
 
             Row lote2 = hoja.getRow(10);  // segundo lote del mismo ítem: sin número
             assertThat(lote2.getCell(0).getCellType()).isEqualTo(org.apache.poi.ss.usermodel.CellType.BLANK);
-            assertThat(lote2.getCell(4).getStringCellValue()).isEqualTo("J-NUEVO");
-            assertThat(lote2.getCell(6).getNumericCellValue()).isEqualTo(2);
+            assertThat(lote2.getCell(5).getStringCellValue()).isEqualTo("J-NUEVO");
+            assertThat(lote2.getCell(8).getNumericCellValue()).isEqualTo(2);
 
             Row manual = hoja.getRow(11);
             assertThat(manual.getCell(0).getNumericCellValue()).isEqualTo(2);
             assertThat(manual.getCell(1).getStringCellValue()).isEqualTo("Tensiómetro digital");
+            // Sin lote ni vencimiento: tampoco van "LOTE:" ni "VCTO:"
+            assertThat(manual.getCell(4).getCellType()).isEqualTo(org.apache.poi.ss.usermodel.CellType.BLANK);
+            assertThat(manual.getCell(6).getCellType()).isEqualTo(org.apache.poi.ss.usermodel.CellType.BLANK);
 
             Row total = hoja.getRow(12);
-            assertThat(total.getCell(5).getStringCellValue()).isEqualTo("TOTAL S/");
-            assertThat(total.getCell(7).getNumericCellValue()).isCloseTo(88.9, within(0.001)); // en Precio + Total
+            assertThat(total.getCell(7).getStringCellValue()).isEqualTo("TOTAL S/");
+            assertThat(total.getCell(9).getNumericCellValue()).isCloseTo(88.9, within(0.001)); // en Precio + Total
         }
 
         // ---- PDF

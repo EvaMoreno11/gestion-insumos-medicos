@@ -110,7 +110,7 @@ class CorreccionPedidoTest extends IntegracionTest {
                 .getContentAsByteArray();
         try (XSSFWorkbook libro = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
             Sheet hoja = libro.getSheetAt(0);
-            assertThat(hoja.getRow(9).getCell(6).getNumericCellValue()).isEqualTo(8);
+            assertThat(hoja.getRow(9).getCell(8).getNumericCellValue()).isEqualTo(8);
         }
 
         // Cobranzas: pagó de más
@@ -219,8 +219,8 @@ class CorreccionPedidoTest extends IntegracionTest {
                 .getContentAsByteArray();
         try (XSSFWorkbook libro = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
             Sheet hoja = libro.getSheetAt(0);
-            assertThat(hoja.getRow(9).getCell(4).getStringCellValue()).isEqualTo("L-C");
-            assertThat(hoja.getRow(10).getCell(5).getStringCellValue()).isEqualTo("TOTAL S/"); // una sola fila
+            assertThat(hoja.getRow(9).getCell(5).getStringCellValue()).isEqualTo("L-C");
+            assertThat(hoja.getRow(10).getCell(7).getStringCellValue()).isEqualTo("TOTAL S/"); // una sola fila
         }
     }
 
@@ -400,7 +400,7 @@ class CorreccionPedidoTest extends IntegracionTest {
         try (XSSFWorkbook libro = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
             Sheet hoja = libro.getSheetAt(0);
             assertThat(hoja.getRow(9).getCell(1).getStringCellValue()).isEqualTo("Jeringa 5 ml");
-            assertThat(hoja.getRow(10).getCell(5).getStringCellValue()).isEqualTo("TOTAL S/"); // sin los guantes
+            assertThat(hoja.getRow(10).getCell(7).getStringCellValue()).isEqualTo("TOTAL S/"); // sin los guantes
         }
         mockMvc.perform(get(URL).param("estado", "DESPACHADO"))
                 .andExpect(jsonPath("$.contenido[0].cantidadItems").value(1));
