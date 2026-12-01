@@ -40,6 +40,22 @@ interface Nuevo {
 
 const precioTexto = (valor: number | null) => (valor === null ? '' : valor.toFixed(2))
 
+/** Monto de una línea mientras se escribe: cantidad × precio (en céntimos); null si falta algo o no es válido. */
+function montoDeLinea(cantidad: string, precio: string, precioSiVacio: number | null = null): number | null {
+  const unidades = leerEntero(cantidad)
+  const unitario = precio.trim() === '' ? precioSiVacio : leerDecimal(precio)
+  return unidades === null || unitario === null ? null : Math.round(unidades * unitario * 100) / 100
+}
+
+/** El monto a la derecha de la línea, como en el pedido. */
+function MontoDeLinea({ valor, className = '' }: { valor: number | null; className?: string }) {
+  return (
+    <span className={`flex items-center justify-end whitespace-nowrap text-lg font-bold ${className}`}>
+      {valor === null ? '—' : dinero(valor)}
+    </span>
+  )
+}
+
 /** Valida lo escrito y arma lo que se envía al servidor, con el total resultante. */
 function analizar(pedido: Pedido, lineas: Record<number, Linea>, nuevos: Nuevo[]) {
   const problemas: string[] = []
@@ -245,7 +261,7 @@ export function CorregirPedido({
                 Quitar
               </Boton>
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-3">
+            <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-3">
               <Campo
                 etiqueta="Cantidad"
                 inputMode="numeric"
@@ -266,6 +282,10 @@ export function CorregirPedido({
                   )
                 }
               />
+              <div>
+                <span className="mb-1 block text-right text-sm font-medium text-slate-700">Monto</span>
+                <MontoDeLinea valor={montoDeLinea(n.cantidad, n.precio)} className="h-12.5" />
+              </div>
             </div>
             {n.productoId !== null && (
               <p className="mt-2 text-sm text-slate-600">
@@ -420,6 +440,7 @@ function LineaCorreccion({
           {/* El costo con el que salió de sus lotes */}
           <TextoCosto costo={item.costoUnitario} />
         </div>
+        <MontoDeLinea valor={montoDeLinea(linea.cantidad, linea.precio, item.precioUnitario)} className="ml-auto h-11" />
       </div>
 
       {item.productoId !== null && item.lotes.length > 0 && !repartiendo && (

@@ -71,6 +71,15 @@ export default async function prueba(navegador) {
   await p.getByRole('button', { name: new RegExp(`Guantes corr ${sufijo}`) }).first().click()
   await p.getByText('Sale del inventario al guardar.').waitFor()
   await p.getByLabel('Motivo (opcional)').fill('Devolvieron 2 jeringas y pidió una caja de guantes')
+  // Cada línea muestra su monto (también la del producto nuevo) y cambia mientras se escribe
+  await p.getByText('S/ 31.50', { exact: true }).waitFor() // jeringa: 3 × 10.50
+  await p.getByText('S/ 22.00', { exact: true }).waitFor() // guantes nuevos: 1 × 22
+  const cantidadNueva = p.getByLabel('Cantidad', { exact: true })
+  await cantidadNueva.fill('2')
+  await p.getByText('S/ 44.00', { exact: true }).waitFor()
+  await cantidadNueva.fill('1')
+  await p.getByText('S/ 22.00', { exact: true }).waitFor()
+  ok('cada línea muestra su monto: jeringa S/ 31.50 y los guantes nuevos S/ 22.00, que cambia al escribir (2 → S/ 44.00)')
   await foto('1-editar')
   const total = await p.getByText('antes S/ 55.00').locator('..').innerText()
   ok(`total antes y después: ${total.replace(/\s+/g, ' ')}`)  // 3 × 10.50 + 1 × 22 = 53.50

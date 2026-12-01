@@ -247,9 +247,10 @@ class EntregaParcialTest extends IntegracionTest {
             Sheet hoja = libro.getSheetAt(0);
             assertThat(hoja.getRow(0).getCell(1).getStringCellValue()).isEqualTo("DESCRIPCIÓN");
             assertThat(hoja.getRow(1).getCell(1).getStringCellValue()).isEqualTo("Jeringa 5 ml");
-            assertThat(hoja.getRow(1).getCell(4).getStringCellValue()).isEqualTo("J1");
-            assertThat(hoja.getRow(2).getCell(5).getStringCellValue()).isEqualTo("TOTAL S/");
-            assertThat(hoja.getRow(2).getCell(7).getNumericCellValue()).isEqualTo(33.0); // en Precio + Total
+            assertThat(hoja.getRow(1).getCell(4).getStringCellValue()).isEqualTo("LOTE:");
+            assertThat(hoja.getRow(1).getCell(5).getStringCellValue()).isEqualTo("J1");
+            assertThat(hoja.getRow(2).getCell(7).getStringCellValue()).isEqualTo("TOTAL S/");
+            assertThat(hoja.getRow(2).getCell(9).getNumericCellValue()).isEqualTo(33.0); // en Precio + Total
             StringBuilder todo = new StringBuilder();
             hoja.forEach(fila -> fila.forEach(celda -> todo.append(celda).append(' ')));
             assertThat(todo.toString()).doesNotContain("Distribuidora", "Botica", "NOTA", "Fecha");
