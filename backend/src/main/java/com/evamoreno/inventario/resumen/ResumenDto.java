@@ -79,8 +79,9 @@ public final class ResumenDto {
      * @param ganancia ventas con costo conocido menos su costo real (como la ganancia del Resumen)
      * @param margen   % de ganancia sobre esas ventas, con 1 decimal; null si no hay ventas con costo
      */
+    /** @param medalla 🥇🥈🥉 por lo que dejó en los últimos 12 meses (ver MedallasClientes); dormido = 💤 */
     public record ClienteTop(Long clienteId, String nombre, long pedidos, BigDecimal ventas, BigDecimal ganancia,
-            BigDecimal margen) {
+            BigDecimal margen, MedallasClientes.Medalla medalla, boolean dormido) {
     }
 
     /**
