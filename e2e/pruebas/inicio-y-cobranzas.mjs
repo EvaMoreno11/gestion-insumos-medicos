@@ -32,7 +32,7 @@ export default async function prueba(navegador) {
     if (quedan.length) throw new Error(`${url} todavía dice: ${quedan.join(' | ')}`)
   }
 
-  await revisar(p, '/', 'Consultar inventario')
+  await revisar(p, '/', 'Ventas por mes')
   await p.screenshot({ path: path.join(DIR, 'inicio-sin-textos.png'), fullPage: true })
   for (const ver of ['vencidos', 'por-cobrar', 'sin-plazo', 'pagados']) {
     await revisar(p, `/cobranzas?ver=${ver}`, 'Te deben')
@@ -46,7 +46,7 @@ export default async function prueba(navegador) {
   ok('ya no aparece ninguno de los 18 textos quitados (inicio, Cobranzas, Proveedores y Alertas)')
 
   const pc = await (await navegador.newContext({ viewport: { width: 1366, height: 768 }, locale: 'es-PE', storageState: await contexto.storageState() })).newPage()
-  await revisar(pc, '/', 'Consultar inventario')
+  await revisar(pc, '/', 'Ventas por mes')
   await pc.screenshot({ path: path.join(DIR, 'inicio-sin-textos-pc.png') })
   ok('capturas del inicio en el celular y en la PC')
 

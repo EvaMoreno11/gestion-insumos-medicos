@@ -153,7 +153,9 @@ const foto = async (pagina, nombre) => {
   console.log('  ✓', nombre)
 }
 
+// El inicio es el resumen del negocio
 await p.goto(BASE + '/')
+await p.getByText('Ventas por mes').waitFor()
 await foto(p, 'inicio')
 
 await p.goto(BASE + '/inventario')
@@ -174,8 +176,11 @@ await foto(p, 'nota-pdf')
 await p.goto(BASE + '/cobranzas')
 await foto(p, 'cobranzas')
 
-await p.goto(BASE + '/resumen')
-await foto(p, 'resumen')
+// El menú ☰ del celular, abierto
+await p.goto(BASE + '/')
+await p.getByText('Ventas por mes').waitFor()
+await p.getByRole('button', { name: 'Abrir el menú' }).click()
+await foto(p, 'menu')
 
 await p.goto(BASE + '/alertas')
 await foto(p, 'alertas')
@@ -183,12 +188,9 @@ await foto(p, 'alertas')
 const pc = await (await navegador.newContext({
   viewport: { width: 1366, height: 940 }, locale: 'es-PE', timezoneId: 'America/Lima', storageState: await celular.storageState(),
 })).newPage()
-await pc.goto(BASE + '/resumen')
-await pc.getByText('Ver más detalles').waitFor()
-// La ventana tan alta como la página, para que entre el gráfico y la barra lateral llegue hasta abajo
-await pc.setViewportSize({ width: 1366, height: await pc.evaluate(() => document.documentElement.scrollHeight) })
-await foto(pc, 'pc-resumen')
-await pc.setViewportSize({ width: 1366, height: 940 })
+await pc.goto(BASE + '/')
+await pc.getByText('Ventas por mes').waitFor()
+await foto(pc, 'pc-inicio')
 await pc.goto(`${BASE}/pedidos/${borrador.id}`)
 await foto(pc, 'pc-pedido')
 

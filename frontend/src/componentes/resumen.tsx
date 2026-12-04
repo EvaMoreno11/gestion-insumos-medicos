@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { ConsultaPeriodo } from '../api/recursos'
 import type { Resumen, TipoPeriodo } from '../api/tipos'
-import { dinero, hoyLocal, mesCorto, mesLargo, variacion } from '../util/formato'
+import { dinero, dineroVisible, hoyLocal, mesCorto, mesLargo, variacion } from '../util/formato'
 import { Boton, Tarjeta } from './basicos'
 
 // ---------------------------------------------------------------- periodo
@@ -105,6 +105,7 @@ export function Indicador({
   nombreAnterior,
   subirEsBueno,
   nota,
+  oculto = false,
 }: {
   titulo: string
   valor: string
@@ -115,6 +116,8 @@ export function Indicador({
   /** true: subir es bueno (ventas, ganancia); undefined: neutro (compras) */
   subirEsBueno?: boolean
   nota?: ReactNode
+  /** Montos ocultos (👁): se ve el porcentaje pero no los montos ni la nota */
+  oculto?: boolean
 }) {
   const cambio = variacion(actual, anterior)
   const color =
@@ -131,9 +134,9 @@ export function Indicador({
       <p className={`mt-2 text-sm font-medium ${color}`}>
         {cambio === null
           ? `Sin datos ${nombreAnterior.replace(/^el /, 'del ')} para comparar`
-          : `${cambio > 0 ? '▲' : cambio < 0 ? '▼' : '='} ${cambio > 0 ? '+' : ''}${cambio} % vs. ${nombreAnterior} (${dinero(anterior)})`}
+          : `${cambio > 0 ? '▲' : cambio < 0 ? '▼' : '='} ${cambio > 0 ? '+' : ''}${cambio} % vs. ${nombreAnterior}${oculto ? '' : ` (${dinero(anterior)})`}`}
       </p>
-      {nota && <p className="mt-2 text-sm text-slate-500">{nota}</p>}
+      {nota && !oculto && <p className="mt-2 text-sm text-slate-500">{nota}</p>}
     </Tarjeta>
   )
 }
@@ -147,7 +150,7 @@ const TONO_MESES_ANTERIORES = '#6f93b8'
  * Ventas por mes (12 columnas). Tocar o pasar sobre una columna muestra sus cifras arriba;
  * todas las cifras también están en la tabla "Ver cifras".
  */
-export function GraficoVentasMes({ meses }: { meses: Resumen['ventasPorMes'] }) {
+export function GraficoVentasMes({ meses, oculto = false }: { meses: Resumen['ventasPorMes']; oculto?: boolean }) {
   const ultimo = meses.length - 1
   const [activo, setActivo] = useState(ultimo)
   const maximo = Math.max(0, ...meses.map((m) => m.ventas))
@@ -157,14 +160,14 @@ export function GraficoVentasMes({ meses }: { meses: Resumen['ventasPorMes'] }) 
     <Tarjeta>
       <h2 className="font-semibold">Ventas por mes</h2>
       <p className="mt-1 min-h-12 text-slate-600" aria-live="polite">
-        <strong className="text-lg text-slate-900">{dinero(elegido.ventas)}</strong> en {mesLargo(elegido.mes)}
+        <strong className="text-lg text-slate-900">{dineroVisible(elegido.ventas, oculto)}</strong> en {mesLargo(elegido.mes)}
         <span className="block text-sm">
-          Ganancia {dinero(elegido.ganancia)} · Cobrado {dinero(elegido.cobrado)}
+          Ganancia {dineroVisible(elegido.ganancia, oculto)} · Cobrado {dineroVisible(elegido.cobrado, oculto)}
         </span>
       </p>
 
       <div className="relative mt-2">
-        <span className="absolute left-0 top-0 text-[11px] text-slate-400">{dinero(maximo)}</span>
+        {!oculto && <span className="absolute left-0 top-0 text-[11px] text-slate-400">{dinero(maximo)}</span>}
         <div className="flex h-44 items-end border-b border-slate-300 pt-5">
           {meses.map((m, i) => {
             const alto = maximo === 0 ? 0 : (m.ventas / maximo) * 100
@@ -172,7 +175,9 @@ export function GraficoVentasMes({ meses }: { meses: Resumen['ventasPorMes'] }) 
               <button
                 key={m.mes}
                 type="button"
-                aria-label={`${mesLargo(m.mes)}: ventas ${dinero(m.ventas)}, ganancia ${dinero(m.ganancia)}, cobrado ${dinero(m.cobrado)}`}
+                aria-label={
+                  oculto ? mesLargo(m.mes) : `${mesLargo(m.mes)}: ventas ${dinero(m.ventas)}, ganancia ${dinero(m.ganancia)}, cobrado ${dinero(m.cobrado)}`
+                }
                 aria-pressed={i === activo}
                 onMouseEnter={() => setActivo(i)}
                 onFocus={() => setActivo(i)}
@@ -205,6 +210,7 @@ export function GraficoVentasMes({ meses }: { meses: Resumen['ventasPorMes'] }) 
         </div>
       </div>
 
+      {!oculto && (
       <details className="mt-3">
         <summary className="cursor-pointer py-1 text-sm font-semibold text-marca">Ver cifras</summary>
         <table className="mt-2 w-full text-sm tabular-nums">
@@ -228,19 +234,20 @@ export function GraficoVentasMes({ meses }: { meses: Resumen['ventasPorMes'] }) 
           </tbody>
         </table>
       </details>
+      )}
     </Tarjeta>
   )
 }
 
 /** "gana S/ 512.40 · 21 %" en verde, o "pierde S/ 5.00" en rojo; "sin costo" si no se puede calcular. */
-export function TextoGanancia({ ganancia, margen }: { ganancia: number; margen: number | null }) {
+export function TextoGanancia({ ganancia, margen, oculto = false }: { ganancia: number; margen: number | null; oculto?: boolean }) {
   if (margen === null) {
     return <span className="block text-sm text-slate-400">sin costo</span>
   }
   const pierde = ganancia < 0
   return (
     <span className={`block whitespace-nowrap text-sm font-medium ${pierde ? 'text-red-700' : 'text-emerald-700'}`}>
-      {pierde ? 'pierde' : 'gana'} {dinero(Math.abs(ganancia))} · {Number(margen)} %
+      {pierde ? 'pierde' : 'gana'} {dineroVisible(Math.abs(ganancia), oculto)} · {Number(margen)} %
     </span>
   )
 }

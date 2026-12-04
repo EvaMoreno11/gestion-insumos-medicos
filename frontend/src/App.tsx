@@ -1,5 +1,6 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { AvisoVersion } from './componentes/AvisoVersion'
+import { AvisosProvider } from './componentes/AvisosProvider'
 import { useCerrarTecladoAlDeslizar } from './hooks'
 import Alertas from './paginas/Alertas'
 import Categorias from './paginas/Categorias'
@@ -12,7 +13,6 @@ import Entrada from './paginas/Entrada'
 import Importar from './paginas/Importar'
 import Inicio from './paginas/Inicio'
 import Inventario from './paginas/Inventario'
-import MasDetalles from './paginas/MasDetalles'
 import PedidoDetalle from './paginas/PedidoDetalle'
 import PedidoNuevo from './paginas/PedidoNuevo'
 import Pedidos from './paginas/Pedidos'
@@ -20,7 +20,6 @@ import PorComprar from './paginas/PorComprar'
 import ProductoDetalle from './paginas/ProductoDetalle'
 import { ProductoFormulario, Productos } from './paginas/Productos'
 import Proveedores from './paginas/Proveedores'
-import Resumen from './paginas/Resumen'
 import { SesionProvider } from './sesion'
 
 /** Rutas de la aplicación: cada pantalla tiene su propia dirección. Todas exigen haber iniciado sesión. */
@@ -31,6 +30,7 @@ export default function App() {
     <BrowserRouter>
       <AvisoVersion />
       <SesionProvider>
+      <AvisosProvider>
       <Routes>
         <Route path="/" element={<Inicio />} />
 
@@ -46,8 +46,9 @@ export default function App() {
         <Route path="/alertas" element={<Alertas />} />
         <Route path="/cobranzas" element={<Cobranzas />} />
         <Route path="/proveedores" element={<Proveedores />} />
-        <Route path="/resumen" element={<Resumen />} />
-        <Route path="/resumen/detalles" element={<MasDetalles />} />
+        {/* El resumen y sus detalles ahora son el inicio (se conserva el periodo elegido) */}
+        <Route path="/resumen" element={<AlInicio />} />
+        <Route path="/resumen/detalles" element={<AlInicio />} />
 
         <Route path="/entrada" element={<Entrada />} />
         {/* Antes era una pantalla aparte; ahora es la pestaña "Entradas registradas" */}
@@ -66,7 +67,14 @@ export default function App() {
         <Route path="/configuracion/importar" element={<Importar />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </AvisosProvider>
       </SesionProvider>
     </BrowserRouter>
   )
+}
+
+/** Las direcciones viejas del resumen llevan al inicio, con el mismo periodo (?periodo=…). */
+function AlInicio() {
+  const { search } = useLocation()
+  return <Navigate to={`/${search}`} replace />
 }

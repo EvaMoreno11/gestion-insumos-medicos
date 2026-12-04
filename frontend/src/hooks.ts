@@ -4,6 +4,7 @@ import { mensajeDe } from './api/http'
 import { pedidos, type ConsultaPeriodo } from './api/recursos'
 import type { TipoPeriodo } from './api/tipos'
 import { diaLocal, fechaDia, sumarDias } from './util/formato'
+import { guardarPreferencia, leerPreferencia } from './util/preferencias'
 import { abreTeclado, deslizoVertical, type Punto } from './util/teclado'
 
 interface Carga<T> {
@@ -275,3 +276,29 @@ export function useCerrarTecladoAlDeslizar() {
     }
   }, [])
 }
+
+/**
+ * El 👁 del inicio: oculta los montos (S/ •••) por si alguien más ve la pantalla. Se recuerda en este dispositivo,
+ * así al volver a abrir la app siguen ocultos.
+ */
+export function useMontosOcultos(): [boolean, () => void] {
+  const [ocultos, setOcultos] = useState(() => leerPreferencia(CLAVE_MONTOS_OCULTOS) === 'si')
+  function alternar() {
+    guardarPreferencia(CLAVE_MONTOS_OCULTOS, ocultos ? 'no' : 'si')
+    setOcultos(!ocultos)
+  }
+  return [ocultos, alternar]
+}
+
+/** En la PC, la barra lateral abierta (iconos y nombres) o cerrada (solo iconos). Se recuerda en este dispositivo. */
+export function useMenuLateralAbierto(): [boolean, () => void] {
+  const [abierto, setAbierto] = useState(() => leerPreferencia(CLAVE_MENU_LATERAL) !== 'cerrado')
+  function alternar() {
+    guardarPreferencia(CLAVE_MENU_LATERAL, abierto ? 'cerrado' : 'abierto')
+    setAbierto(!abierto)
+  }
+  return [abierto, alternar]
+}
+
+const CLAVE_MONTOS_OCULTOS = 'montos-ocultos'
+const CLAVE_MENU_LATERAL = 'menu-lateral'
