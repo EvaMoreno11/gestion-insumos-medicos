@@ -1,4 +1,6 @@
+import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { mensajeDe } from '../api/http'
 import { pedidos } from '../api/recursos'
 import type { EstadoPedido, PedidoResumen } from '../api/tipos'
 import { Aviso, Boton, BotonEnlace, EstadoCarga, Etiqueta, Vacio } from '../componentes/basicos'
@@ -46,12 +48,77 @@ export default function Pedidos() {
         ))}
       </div>
 
-      {estado === 'DESPACHADO' ? <Despachados /> : <ListaSimple key={estado} estado={estado} />}
+      {estado === 'DESPACHADO' ? (
+        <Despachados />
+      ) : estado === 'BORRADOR' ? (
+        <Pendientes />
+      ) : (
+        <ListaSimple key={estado} estado={estado} />
+      )}
     </Pantalla>
   )
 }
 
-/** Pendientes y Anulados: los más recientes primero, como siempre. */
+/**
+ * Pendientes en el orden de la fila: arriba el que se atiende primero (se queda primero con el stock), y los nuevos
+ * entran al final. La flecha pasa un pedido al primer lugar. En la PC van en una sola columna, como una fila.
+ */
+function Pendientes() {
+  const [vuelta, setVuelta] = useState(0)
+  const [moviendo, setMoviendo] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const lista = useCarga(() => pedidos.listar('BORRADOR'), vuelta)
+
+  async function pasarPrimero(id: number) {
+    setMoviendo(id)
+    setError(null)
+    try {
+      await pedidos.atenderPrimero(id)
+      setVuelta((v) => v + 1)
+    } catch (e) {
+      setError(mensajeDe(e))
+    } finally {
+      setMoviendo(null)
+    }
+  }
+
+  return (
+    <EstadoCarga cargando={lista.cargando} error={lista.error} hayDatos={lista.datos !== undefined}>
+      {error && (
+        <div className="mb-3">
+          <Aviso tipo="error">{error}</Aviso>
+        </div>
+      )}
+      {lista.datos && lista.datos.contenido.length === 0 && <Vacio>No hay pedidos pendientes.</Vacio>}
+      <ul className="space-y-2 lg:max-w-3xl">
+        {(lista.datos?.contenido ?? []).map((p, i) => (
+          <li key={p.id}>
+            <TarjetaPedido
+              pedido={p}
+              accion={
+                i > 0 && (
+                  <button
+                    type="button"
+                    aria-label={`Atender primero: ${p.cliente}`}
+                    disabled={moviendo !== null}
+                    onClick={() => void pasarPrimero(p.id)}
+                    className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 text-slate-600 active:bg-slate-100 disabled:opacity-50 lg:hover:bg-slate-100"
+                  >
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                      <path d="M12 19V5M5 12l7-7 7 7" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                )
+              }
+            />
+          </li>
+        ))}
+      </ul>
+    </EstadoCarga>
+  )
+}
+
+/** Anulados: los más recientes primero. */
 function ListaSimple({ estado }: { estado: EstadoPedido }) {
   const { datos, cargando, error } = useCarga(() => pedidos.listar(estado), estado)
   return (
@@ -76,9 +143,34 @@ function ListaDePedidos({ pedidos: lista }: { pedidos: PedidoResumen[] }) {
   )
 }
 
-function TarjetaPedido({ pedido: p }: { pedido: PedidoResumen }) {
+/**
+ * Tarjeta de un pedido en las listas; toda la tarjeta abre el pedido. Con "accion" (la flecha de Pendientes), el botón
+ * va a la derecha, dentro de la tarjeta pero fuera del enlace.
+ */
+function TarjetaPedido({
+  pedido: p,
+  accion,
+  enMarco = false,
+}: {
+  pedido: PedidoResumen
+  accion?: ReactNode
+  enMarco?: boolean
+}) {
+  if (accion) {
+    return (
+      <div className="flex items-center rounded-2xl border border-slate-200 bg-white">
+        <div className="min-w-0 flex-1">
+          <TarjetaPedido pedido={p} enMarco />
+        </div>
+        <div className="shrink-0 pr-3">{accion}</div>
+      </div>
+    )
+  }
   return (
-    <Link to={`/pedidos/${p.id}`} className="block rounded-2xl border border-slate-200 bg-white p-3 active:bg-slate-50">
+    <Link
+      to={`/pedidos/${p.id}`}
+      className={`block p-3 active:bg-slate-50 ${enMarco ? 'rounded-l-2xl' : 'rounded-2xl border border-slate-200 bg-white'}`}
+    >
       <div className="flex items-start justify-between gap-3">
         <span className="min-w-0">
           <span className="block font-semibold leading-snug break-words">{p.cliente}</span>

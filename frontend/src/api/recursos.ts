@@ -163,6 +163,8 @@ export const pedidos = {
   vincularProducto: (id: number, itemId: number, productoId: number) =>
     api<Pedido>(`/api/pedidos/${id}/items/${itemId}/producto`, { metodo: 'PUT', cuerpo: { productoId } }),
   anular: (id: number) => api<Pedido>(`/api/pedidos/${id}/anular`, { metodo: 'POST' }),
+  /** Pasa un pedido pendiente al primer lugar de la fila: se queda primero con el stock que necesita */
+  atenderPrimero: (id: number) => api<void>(`/api/pedidos/${id}/primero`, { metodo: 'POST' }),
   /** Cómo paga: null = sin anotar; 0 = contado; N = crédito a N días. Queda como el plazo habitual del cliente */
   definirPlazo: (id: number, plazoDias: number | null) =>
     api<Pedido>(`/api/pedidos/${id}/plazo`, { metodo: 'PUT', cuerpo: { plazoDias } }),

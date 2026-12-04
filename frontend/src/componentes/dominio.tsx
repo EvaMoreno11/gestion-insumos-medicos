@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { mensajeDe } from '../api/http'
 import { pedidos, productos } from '../api/recursos'
 import type {
@@ -245,6 +245,39 @@ export function BuscadorProductos({
     () => (buscado === '' ? Promise.resolve(null) : productos.buscar(buscado, { tamano: 8 })),
     buscado,
   )
+  const hayLista = texto.trim() !== '' && !cargando && Boolean(datos)
+
+  // En la PC la lista llega como mucho hasta el borde de la pantalla y tiene su propia barra para bajar: en el
+  // pedido, la columna del buscador queda fija y lo que pasara del borde no se podría ver
+  const lista = useRef<HTMLUListElement>(null)
+  useLayoutEffect(() => {
+    const ul = lista.current
+    if (!hayLista || !ul) {
+      return
+    }
+    const pc = window.matchMedia('(min-width: 1024px)')
+    // Hasta el borde de abajo, o hasta la barra fija del pie (el total y "Despachar" del pedido) si la hay
+    const pie = document.querySelector('footer')
+    const ajustar = () => {
+      const limite = pie ? Math.min(window.innerHeight, pie.getBoundingClientRect().top) : window.innerHeight
+      const alto = Math.floor(limite - ul.getBoundingClientRect().top - 12)
+      ul.style.maxHeight = pc.matches ? `${Math.max(100, alto)}px` : ''
+    }
+    ajustar()
+    // Se vuelve a calcular si el pie o la página cambian de tamaño (por ejemplo, al recalcular el total)
+    const observador = new ResizeObserver(ajustar)
+    observador.observe(document.body)
+    if (pie) {
+      observador.observe(pie)
+    }
+    window.addEventListener('resize', ajustar)
+    window.addEventListener('scroll', ajustar, { passive: true })
+    return () => {
+      observador.disconnect()
+      window.removeEventListener('resize', ajustar)
+      window.removeEventListener('scroll', ajustar)
+    }
+  }, [hayLista, datos])
 
   return (
     <div>
@@ -254,8 +287,12 @@ export function BuscadorProductos({
           <Aviso tipo="error">{error}</Aviso>
         </div>
       )}
-      {texto.trim() !== '' && !cargando && datos && (
-        <ul className="mt-2 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      {hayLista && datos && (
+        <ul
+          ref={lista}
+          aria-label="Productos encontrados"
+          className="mt-2 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white lg:overflow-y-auto lg:overscroll-contain"
+        >
           {datos.contenido.map((p) => (
             <li key={p.id}>
               <button
