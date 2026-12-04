@@ -84,6 +84,13 @@ public class Pedido {
     @Column(name = "origen_id")
     private Long origenId;
 
+    /**
+     * Lugar en la fila de pedidos pendientes si se pasó al primer lugar con ⬆ (menor = antes); null = su lugar por
+     * antigüedad (el id del pedido original). En ese orden se reparte el stock.
+     */
+    @Column(name = "turno")
+    private Long turno;
+
     @OneToMany(mappedBy = "pedido", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id")
     @BatchSize(size = 50) // al listar pedidos, carga los ítems de varios pedidos en una sola consulta
@@ -120,12 +127,23 @@ public class Pedido {
         Pedido saldo = new Pedido(entregado.cliente, entregado.local, entregado.porcentaje, entregado.nota,
                 entregado.documento);
         saldo.origenId = entregado.idOriginal();
+        saldo.turno = entregado.turno; // conserva su lugar en la fila
         return saldo;
     }
 
     /** Id del pedido original del grupo: el propio, o aquel del que este es un saldo. */
     public Long idOriginal() {
         return origenId != null ? origenId : id;
+    }
+
+    /** Lugar en la fila de pendientes: el que se le dio con ⬆ o, si no, el de su antigüedad. */
+    public long turnoEnLaFila() {
+        return turno != null ? turno : idOriginal();
+    }
+
+    /** Pasa el pedido a ese lugar de la fila (ver {@link #turnoEnLaFila()}). */
+    void pasarAlTurno(long turno) {
+        this.turno = turno;
     }
 
     public boolean esSaldo() {
