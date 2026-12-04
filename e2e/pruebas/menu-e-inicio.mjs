@@ -47,7 +47,7 @@ export default async function prueba(navegador) {
   const menu = p.getByRole('dialog', { name: 'Menú' })
   await menu.getByRole('link', { name: /Inventario/ }).click()
   await p.waitForURL('**/inventario')
-  igual(await menu.count(), 0, 'menú abierto después de elegir')
+  await menu.waitFor({ state: 'detached', timeout: 2000 }) // sale deslizándose y desaparece
   await p.getByRole('button', { name: 'Abrir el menú' }).waitFor() // en una sección: ☰, no "atrás"
   await p.getByRole('link').filter({ hasText: 'Hay stock' }).first().click()
   await p.getByRole('button', { name: 'Volver' }).click() // en un detalle: "atrás"
@@ -67,7 +67,18 @@ export default async function prueba(navegador) {
   await pc.goto(BASE + '/pedidos')
   const lateral = pc.getByRole('complementary')
   await lateral.getByRole('link', { name: /Pedidos/ }).waitFor()
-  const ancho = async () => Math.round((await lateral.boundingBox()).width)
+  const ancho = async () => {
+    let antes = -1
+    for (let i = 0; i < 20; i++) {
+      const ahora = Math.round((await lateral.boundingBox()).width)
+      if (ahora === antes) return ahora
+      antes = ahora
+      await pc.waitForTimeout(60)
+    }
+    return antes
+  }
+  const transicion = await lateral.evaluate((a) => getComputedStyle(a).transitionProperty)
+  if (!transicion.includes('width')) throw new Error('la barra lateral debería abrirse y cerrarse con animación: ' + transicion)
   const abierta = await ancho()
   await pc.getByRole('button', { name: 'Cerrar el menú lateral' }).click()
   const cerrada = await ancho()
@@ -80,7 +91,30 @@ export default async function prueba(navegador) {
   await pc.screenshot({ path: path.join(DIR, 'pc-barra-cerrada.png') })
   await pc.getByRole('button', { name: 'Abrir el menú lateral' }).click()
   igual(await ancho(), abierta, 'barra lateral vuelta a abrir')
-  ok(`PC: ☰ cierra la barra lateral (de ${abierta} a ${cerrada} px, solo iconos), se recuerda al recargar y se vuelve a abrir`)
+  ok(`PC: ☰ cierra la barra lateral deslizándose (de ${abierta} a ${cerrada} px, solo iconos), se recuerda al recargar y se vuelve a abrir`)
+
+  // ------------------------------------------------------------------ PC: Pendientes centrado y botón "+ Nuevo pedido" gris
+  await pc.setViewportSize({ width: 1260, height: 900 })
+  await pc.goto(BASE + '/pedidos')
+  const lista = pc.getByRole('main').getByRole('list').first()
+  await lista.getByRole('listitem').first().waitFor()
+  const margenes = await lista.evaluate((ul) => {
+    const r = ul.getBoundingClientRect()
+    const m = document.querySelector('main').getBoundingClientRect()
+    return [Math.round(r.left - m.left), Math.round(m.right - r.right)]
+  })
+  if (Math.abs(margenes[0] - margenes[1]) > 4) throw new Error(`Pendientes no está centrado: ${margenes.join(' / ')} px`)
+  const boton = pc.getByRole('link', { name: '+ Nuevo pedido' })
+  const estilo = await boton.evaluate((b) => [getComputedStyle(b).backgroundColor, getComputedStyle(b).color])
+  igual(estilo[0], 'rgb(255, 255, 255)', 'fondo del botón + Nuevo pedido')
+  if (estilo[1] === 'rgb(255, 255, 255)') throw new Error('las letras del botón no deberían ser blancas')
+  const cajaBoton = await boton.boundingBox()
+  const cajaLista = await lista.boundingBox()
+  if (Math.abs(cajaBoton.x - cajaLista.x) > 4 || Math.abs(cajaBoton.width - cajaLista.width) > 4) {
+    throw new Error('en la PC el botón debería ir centrado y del ancho de la lista')
+  }
+  await pc.screenshot({ path: path.join(DIR, 'pedidos-centrado-pc.png') })
+  ok(`PC: Pendientes centrado (${margenes.join(' / ')} px a cada lado) y "+ Nuevo pedido" blanco, gris y del ancho de la lista`)
 
   if (errores.length) throw new Error('errores en la página: ' + errores.join(' | '))
   console.log(`\n${pasos} comprobaciones OK`)

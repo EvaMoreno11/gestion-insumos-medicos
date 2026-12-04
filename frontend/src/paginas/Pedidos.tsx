@@ -26,12 +26,14 @@ export default function Pedidos() {
       volver="/"
       ancho="amplio"
       pie={
-        <BotonEnlace a="/pedidos/nuevo" ancho>
-          + Nuevo pedido
-        </BotonEnlace>
+        <div className="lg:mx-auto lg:max-w-3xl">
+          <BotonEnlace a="/pedidos/nuevo" variante="contorno" ancho>
+            + Nuevo pedido
+          </BotonEnlace>
+        </div>
       }
     >
-      <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-200 p-1 lg:max-w-xl" role="tablist">
+      <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-200 p-1 lg:mx-auto lg:max-w-xl" role="tablist">
         {PESTANAS.map((p) => (
           <button
             key={p.estado}
@@ -90,7 +92,7 @@ function Pendientes() {
         </div>
       )}
       {lista.datos && lista.datos.contenido.length === 0 && <Vacio>No hay pedidos pendientes.</Vacio>}
-      <ul className="space-y-2 lg:max-w-3xl">
+      <ul className="space-y-2 lg:mx-auto lg:max-w-3xl">
         {(lista.datos?.contenido ?? []).map((p, i) => (
           <li key={p.id}>
             <TarjetaPedido

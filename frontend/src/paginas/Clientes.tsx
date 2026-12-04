@@ -23,9 +23,11 @@ export function Clientes() {
       volver="/"
       ancho="amplio"
       pie={
-        <BotonEnlace a="/clientes/nuevo" ancho>
-          + Nuevo cliente
-        </BotonEnlace>
+        <div className="lg:mx-auto lg:max-w-3xl">
+          <BotonEnlace a="/clientes/nuevo" variante="contorno" ancho>
+            + Nuevo cliente
+          </BotonEnlace>
+        </div>
       }
     >
       <div className="space-y-3">

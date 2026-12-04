@@ -30,9 +30,11 @@ export function Productos() {
         </Link>
       }
       pie={
-        <BotonEnlace a="/productos/nuevo" ancho>
-          + Nuevo producto
-        </BotonEnlace>
+        <div className="lg:mx-auto lg:max-w-3xl">
+          <BotonEnlace a="/productos/nuevo" variante="contorno" ancho>
+            + Nuevo producto
+          </BotonEnlace>
+        </div>
       }
     >
       <div className="space-y-3">
