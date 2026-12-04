@@ -123,8 +123,11 @@ public class PedidoService {
 
     @Transactional(readOnly = true)
     public Pagina<Resumen> listar(EstadoPedido estado, Long clienteId, int pagina, int tamano) {
-        Page<Pedido> page = pedidos.buscar(estado, clienteId,
-                PageRequest.of(Math.max(pagina, 0), Math.clamp(tamano, 1, TAMANO_MAXIMO_PAGINA)));
+        PageRequest paginaPedida = PageRequest.of(Math.max(pagina, 0), Math.clamp(tamano, 1, TAMANO_MAXIMO_PAGINA));
+        // Los pendientes van en el orden de la fila (el primero se atiende antes); el resto, del más nuevo al más antiguo
+        Page<Pedido> page = estado == EstadoPedido.BORRADOR
+                ? pedidos.pendientesEnFila(clienteId, paginaPedida)
+                : pedidos.buscar(estado, clienteId, paginaPedida);
         List<PedidoItem> itemsDeBorradores = page.getContent().stream()
                 .filter(p -> p.getEstado() == EstadoPedido.BORRADOR)
                 .flatMap(p -> p.getItems().stream())
@@ -257,6 +260,19 @@ public class PedidoService {
         Pedido pedido = new Pedido(cliente, elegirLocal(cliente, r.localId()), porcentaje, limpiar(r.nota()),
                 r.documento() == null ? DocumentoPedido.NOTA : r.documento());
         return detalle(pedidos.saveAndFlush(pedido));
+    }
+
+    /**
+     * Pasa un pedido pendiente al primer lugar de la fila (la flecha ⬆): desde ahora se queda primero con el stock
+     * que necesita, y los demás pendientes ven lo que les falte. Si ya es el primero, no cambia nada.
+     */
+    public void atenderPrimero(Long id) {
+        Pedido pedido = buscar(id);
+        pedido.exigirBorrador();
+        Long primero = pedidos.primerTurno();
+        if (primero != null && pedido.turnoEnLaFila() > primero) {
+            pedido.pasarAlTurno(primero - 1);
+        }
     }
 
     public Detalle actualizar(Long id, ActualizarRequest r) {

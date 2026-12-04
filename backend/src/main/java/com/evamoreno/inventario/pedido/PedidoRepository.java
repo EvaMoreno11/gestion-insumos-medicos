@@ -65,6 +65,23 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
             """)
     Page<Pedido> buscar(EstadoPedido estado, Long clienteId, Pageable pageable);
 
+    /** Pedidos pendientes en el orden de la fila: arriba el que se atiende primero. */
+    @EntityGraph(attributePaths = { "cliente", "local" })
+    @Query("""
+            select p from Pedido p
+            where p.estado = com.evamoreno.inventario.pedido.EstadoPedido.BORRADOR
+              and (:clienteId is null or p.cliente.id = :clienteId)
+            order by coalesce(p.turno, p.origenId, p.id), p.id
+            """)
+    Page<Pedido> pendientesEnFila(Long clienteId, Pageable pageable);
+
+    /** Lugar del primero de la fila de pendientes; null si no hay pendientes. */
+    @Query("""
+            select min(coalesce(p.turno, p.origenId, p.id)) from Pedido p
+            where p.estado = com.evamoreno.inventario.pedido.EstadoPedido.BORRADOR
+            """)
+    Long primerTurno();
+
     /** Resultado de sumar lo pedido de un producto. */
     interface PedidoDeProducto {
         Long getProductoId();
@@ -83,15 +100,15 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
     List<PedidoDeProducto> pedidoEnBorradores(Collection<Long> productoIds);
 
     /**
-     * Ítems de pedidos pendientes para esos productos, del pedido más antiguo al más nuevo:
-     * en ese orden se reparte el stock (quien pidió primero tiene prioridad). Un saldo
-     * conserva la antigüedad de su pedido original.
+     * Ítems de pedidos pendientes para esos productos, en el orden de la fila: en ese orden se reparte el
+     * stock. Por defecto el más antiguo primero (un saldo conserva la antigüedad de su pedido original),
+     * salvo los que se pasaron adelante con ⬆ (ver {@link Pedido#turnoEnLaFila()}).
      */
     @Query("""
             select i from PedidoItem i join fetch i.pedido p join fetch p.cliente join fetch p.local
             where p.estado = com.evamoreno.inventario.pedido.EstadoPedido.BORRADOR
               and i.producto.id in :productoIds
-            order by coalesce(p.origenId, p.id), p.id, i.id
+            order by coalesce(p.turno, p.origenId, p.id), p.id, i.id
             """)
     List<PedidoItem> itemsPendientesDe(Collection<Long> productoIds);
 
@@ -100,7 +117,7 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
             select i from PedidoItem i join fetch i.pedido p join fetch p.cliente join fetch p.local
             left join fetch i.producto
             where p.estado = com.evamoreno.inventario.pedido.EstadoPedido.BORRADOR
-            order by coalesce(p.origenId, p.id), p.id, i.id
+            order by coalesce(p.turno, p.origenId, p.id), p.id, i.id
             """)
     List<PedidoItem> itemsPendientes();
 

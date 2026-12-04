@@ -33,15 +33,13 @@ export default function PedidoDetalle() {
   const [recien, setRecien] = useState<number | null>(null)
   const visorPdf = useVisorPdf()
 
-  // El ítem recién agregado se resalta un momento y, en el celular, la pantalla baja sola hasta él (en la PC los
-  // ítems van en su propia columna y no hace falta)
+  // El ítem recién agregado se resalta un momento y la pantalla baja sola hasta él (en la PC, el buscador de la
+  // columna izquierda queda fijo a la vista, así se sigue agregando sin subir)
   useEffect(() => {
     if (recien === null) {
       return
     }
-    if (!window.matchMedia('(min-width: 1024px)').matches) {
-      document.getElementById(`item-${recien}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }
+    document.getElementById(`item-${recien}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     const temporizador = setTimeout(() => setRecien(null), 2500)
     return () => clearTimeout(temporizador)
   }, [recien])

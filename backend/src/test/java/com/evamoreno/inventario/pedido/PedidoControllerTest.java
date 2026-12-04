@@ -357,9 +357,11 @@ class PedidoControllerTest extends IntegracionTest {
 
         mockMvc.perform(get(URL).param("estado", "BORRADOR"))
                 .andExpect(jsonPath("$.totalElementos").value(2))
-                .andExpect(jsonPath("$.contenido[0].cliente").value("Clínica Y"))  // más reciente primero
-                .andExpect(jsonPath("$.contenido[0].itemsConFaltante").value(1))
-                .andExpect(jsonPath("$.contenido[1].itemsConFaltante").value(0));
+                // En el orden de la fila: primero el más antiguo, que se queda con el stock
+                .andExpect(jsonPath("$.contenido[0].cliente").value("Farmacia X"))
+                .andExpect(jsonPath("$.contenido[0].itemsConFaltante").value(0))
+                .andExpect(jsonPath("$.contenido[1].cliente").value("Clínica Y"))
+                .andExpect(jsonPath("$.contenido[1].itemsConFaltante").value(1));
 
         // Si la farmacia anula su pedido, lo separado pasa a la clínica
         postJson(URL + "/" + farmacia + "/anular", "").andExpect(jsonPath("$.estado").value("ANULADO"));

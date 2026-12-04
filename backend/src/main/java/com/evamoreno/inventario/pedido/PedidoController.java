@@ -5,6 +5,7 @@ import java.time.LocalDate;
 
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -129,6 +131,14 @@ public class PedidoController {
                     + "y lo que falta pasa a un pedido nuevo (saldo). Si algo falla, no cambia nada.")
     public Detalle despachar(@PathVariable Long id, @RequestBody(required = false) DespacharRequest request) {
         return service.despachar(id, request != null && Boolean.TRUE.equals(request.entregarLoDisponible()));
+    }
+
+    @PostMapping("/{id}/primero")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Pasar un pedido pendiente al primer lugar de la fila",
+            description = "Se queda primero con el stock que necesita; los demás pendientes muestran lo que les falte.")
+    public void atenderPrimero(@PathVariable Long id) {
+        service.atenderPrimero(id);
     }
 
     @PostMapping("/{id}/anular")
