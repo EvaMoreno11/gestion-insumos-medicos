@@ -8,6 +8,11 @@ export function dinero(valor: number | null | undefined): string {
   return 'S/ ' + valor.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+/** Un monto, o "S/ •••" si se ocultaron los montos con el ojo del inicio. */
+export function dineroVisible(valor: number | null | undefined, oculto: boolean): string {
+  return oculto ? 'S/ •••' : dinero(valor)
+}
+
 /** "2027-03-31" → "03/2027". Sin fecha → "". */
 export function mesAnio(fecha: string | null | undefined): string {
   if (!fecha) {

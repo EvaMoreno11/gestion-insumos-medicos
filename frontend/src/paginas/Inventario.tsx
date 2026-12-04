@@ -95,7 +95,7 @@ export default function Inventario() {
       accion={
         <Link
           to="/inventario/descargar"
-          className="flex min-h-11 items-center gap-1 rounded-full px-3 text-sm font-semibold active:bg-white/15"
+          className="flex min-h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-marca active:bg-slate-100 lg:hover:bg-slate-100"
         >
           <span aria-hidden="true">⬇</span> Descargar
         </Link>
