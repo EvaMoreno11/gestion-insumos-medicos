@@ -162,6 +162,9 @@ export interface CategoriaPrecio {
   porcentaje: number
 }
 
+/** Por lo que dejó en los últimos 12 meses: oro el 20 % que más dejó, plata el 30 % siguiente, bronce el resto */
+export type MedallaCliente = 'ORO' | 'PLATA' | 'BRONCE'
+
 export interface ClienteResumen {
   id: number
   nombre: string
@@ -172,6 +175,12 @@ export interface ClienteResumen {
   activo: boolean
   /** Locales cuyo nombre o contacto coincidió con la búsqueda (vacío si solo coincidió el nombre o el RUC) */
   localesEncontrados?: LocalEncontrado[]
+  /** null si no compró en los últimos 12 meses */
+  medalla: MedallaCliente | null
+  /** Su último pedido fue hace más de 60 días */
+  dormido: boolean
+  /** Días desde su último pedido despachado; null si nunca compró */
+  diasSinComprar: number | null
 }
 
 export interface LocalEncontrado {
@@ -683,6 +692,8 @@ export interface ClienteTop {
   ganancia: number
   /** % de ganancia sobre esas ventas; null si ninguna tiene costo */
   margen: number | null
+  medalla: MedallaCliente | null
+  dormido: boolean
 }
 
 /** Lo que compró un cliente en lo que va del año (para su ficha) */
