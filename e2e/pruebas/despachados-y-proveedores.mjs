@@ -119,7 +119,8 @@ export default async function prueba(navegador) {
 
   // ================================================================ proveedores
   await p.goto(BASE + '/')
-  await p.getByRole('link', { name: /Proveedores/ }).click()
+  await p.getByRole('button', { name: 'Abrir el menú' }).click()
+  await p.getByRole('dialog', { name: 'Menú' }).getByRole('link', { name: /Proveedores/ }).click()
   await p.getByText('Falta pagar').first().waitFor()
   const antes = await api('/api/proveedores/resumen')
   await p.getByRole('button', { name: '+ Anotar deuda' }).click()
@@ -185,9 +186,10 @@ export default async function prueba(navegador) {
     throw new Error(`resumen: ${JSON.stringify(antes)} → ${JSON.stringify(despues)}`)
   }
   await p.goto(BASE + '/')
-  await p.getByRole('link', { name: /Proveedores/ }).getByText(String(despues.deudasPorPagar), { exact: true }).waitFor()
+  await p.getByRole('button', { name: 'Abrir el menú' }).click()
+  await p.getByRole('dialog', { name: 'Menú' }).getByRole('link', { name: /Proveedores/ }).getByText(String(despues.deudasPorPagar), { exact: true }).waitFor()
   await p.screenshot({ path: path.join(DIR, 'inicio-proveedores.png') })
-  ok(`el botón del inicio muestra ${despues.deudasPorPagar} deuda(s) por pagar`)
+  ok(`el menú ☰ muestra ${despues.deudasPorPagar} deuda(s) por pagar en Proveedores`)
 
   if (errores.length) throw new Error('errores en la página: ' + errores.join(' | '))
   console.log(`\n${pasos} comprobaciones OK`)

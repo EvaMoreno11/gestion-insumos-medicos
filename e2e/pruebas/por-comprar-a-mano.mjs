@@ -144,9 +144,11 @@ export default async function prueba(navegador) {
   ok('al registrar la entrada del guante, se quitó solo de Por comprar')
 
   await p.goto(BASE + '/')
-  const boton = p.getByRole('link', { name: /Por comprar/ }).first()
+  await p.getByText('Ventas por mes').waitFor()
+  await p.getByRole('button', { name: 'Abrir el menú' }).click()
+  const boton = p.getByRole('dialog', { name: 'Menú' }).getByRole('link', { name: /Por comprar/ })
   const textoInicio = await boton.innerText()
-  ok(`el botón del inicio sigue contando lo de la lista: «${textoInicio.replace(/\n/g, ' ')}»`)
+  ok(`el menú ☰ sigue contando lo de la lista: «${textoInicio.replace(/\n/g, ' ')}»`)
 
   if (errores.length) throw new Error('errores en la página: ' + errores.join(' | '))
   console.log(`\n${pasos} comprobaciones OK`)
