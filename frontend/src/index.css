@@ -45,3 +45,46 @@ button,
 a {
   -webkit-tap-highlight-color: transparent;
 }
+
+/* Menú del celular: entra y sale deslizándose desde la izquierda, y el fondo se oscurece poco a poco */
+@keyframes menu-entra {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes menu-sale {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes fondo-aparece {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fondo-desaparece {
+  to {
+    opacity: 0;
+  }
+}
+.menu-entra {
+  animation: menu-entra 200ms ease-out;
+}
+.menu-sale {
+  animation: menu-sale 200ms ease-in forwards;
+}
+.fondo-aparece {
+  animation: fondo-aparece 200ms ease-out;
+}
+.fondo-desaparece {
+  animation: fondo-desaparece 200ms ease-in forwards;
+}
+/* Quien pidió menos movimiento en su teléfono o PC no ve animaciones */
+@media (prefers-reduced-motion: reduce) {
+  .menu-entra,
+  .menu-sale,
+  .fondo-aparece,
+  .fondo-desaparece {
+    animation: none;
+  }
+}

@@ -159,7 +159,7 @@ function MenuLateral({ abierto, onAlternar }: { abierto: boolean; onAlternar: ()
   const { negocio } = useSesion()
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-slate-200 bg-white lg:flex ${abierto ? 'w-56' : 'w-16'}`}
+      className={`fixed inset-y-0 left-0 z-30 hidden flex-col overflow-hidden border-r border-slate-200 bg-white transition-[width] duration-200 ease-out motion-reduce:transition-none lg:flex ${abierto ? 'w-56' : 'w-16'}`}
     >
       <div className={`flex h-12 shrink-0 items-center gap-2 border-b border-slate-200 ${abierto ? 'px-2' : 'justify-center'}`}>
         <button
@@ -184,8 +184,11 @@ function MenuLateral({ abierto, onAlternar }: { abierto: boolean; onAlternar: ()
   )
 }
 
-/** Menú del celular: se abre con ☰ desde cualquier pantalla y se cierra con ✕, tocando afuera o eligiendo una sección. */
-function MenuDesplegable({ onCerrar }: { onCerrar: () => void }) {
+/**
+ * Menú del celular: se abre con ☰ desde cualquier pantalla y se cierra con ✕, tocando afuera o eligiendo una sección.
+ * Entra y sale deslizándose ("cerrando": mientras sale).
+ */
+function MenuDesplegable({ cerrando, onCerrar }: { cerrando: boolean; onCerrar: () => void }) {
   const { negocio } = useSesion()
   useEffect(() => {
     const alPresionar = (e: KeyboardEvent) => e.key === 'Escape' && onCerrar()
@@ -194,9 +197,23 @@ function MenuDesplegable({ onCerrar }: { onCerrar: () => void }) {
   }, [onCerrar])
 
   return (
-    <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menú">
-      <button type="button" aria-label="Cerrar el menú" onClick={onCerrar} className="absolute inset-0 bg-slate-900/40" />
-      <div className="absolute inset-y-0 left-0 flex w-[80%] max-w-xs flex-col bg-white pt-[env(safe-area-inset-top)] shadow-2xl">
+    <div
+      className={`fixed inset-0 z-40 lg:hidden ${cerrando ? 'pointer-events-none' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Menú"
+    >
+      <button
+        type="button"
+        aria-label="Cerrar el menú"
+        onClick={onCerrar}
+        className={`absolute inset-0 bg-slate-900/40 ${cerrando ? 'fondo-desaparece' : 'fondo-aparece'}`}
+      />
+      <div
+        className={`absolute inset-y-0 left-0 flex w-[80%] max-w-xs flex-col bg-white pt-[env(safe-area-inset-top)] shadow-2xl ${
+          cerrando ? 'menu-sale' : 'menu-entra'
+        }`}
+      >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-slate-200 px-2">
           <button type="button" onClick={onCerrar} aria-label="Cerrar el menú" className={`${BOTON_ICONO} text-2xl`}>
             ✕
@@ -218,12 +235,22 @@ export function Pantalla({ titulo, volver, accion, pie, ancho = 'normal', marca 
   const navegar = useNavigate()
   const ubicacion = useLocation()
   const [lateralAbierto, alternarLateral] = useMenuLateralAbierto()
-  const [menuAbierto, setMenuAbierto] = useState(false)
+  const [menu, setMenu] = useState<'cerrado' | 'abierto' | 'cerrando'>('cerrado')
   const contenedor = `mx-auto ${ANCHO_CONTENIDO[ancho]}`
   // En las secciones del menú no hay "atrás": en el celular se navega con ☰
   const esSeccion = SECCIONES.some((s) => s.a === ubicacion.pathname)
   const conAtras = volver !== undefined && !esSeccion
   const margenLateral = lateralAbierto ? 'lg:pl-56' : 'lg:pl-16'
+
+  // El menú del celular sale deslizándose: se quita cuando termina la animación (o al instante si se pidió menos movimiento)
+  useEffect(() => {
+    if (menu !== 'cerrando') {
+      return
+    }
+    const sinMovimiento = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const temporizador = setTimeout(() => setMenu('cerrado'), sinMovimiento ? 0 : 200)
+    return () => clearTimeout(temporizador)
+  }, [menu])
 
   function irAtras() {
     // key "default" = primera pantalla abierta en esta visita: no hay a dónde retroceder
@@ -235,9 +262,9 @@ export function Pantalla({ titulo, volver, accion, pie, ancho = 'normal', marca 
   }
 
   return (
-    <div className={`min-h-dvh ${margenLateral}`}>
+    <div className={`min-h-dvh transition-[padding] duration-200 ease-out motion-reduce:transition-none ${margenLateral}`}>
       <MenuLateral abierto={lateralAbierto} onAlternar={alternarLateral} />
-      {menuAbierto && <MenuDesplegable onCerrar={() => setMenuAbierto(false)} />}
+      {menu !== 'cerrado' && <MenuDesplegable cerrando={menu === 'cerrando'} onCerrar={() => setMenu('cerrando')} />}
 
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)]">
         <div className={`${contenedor} flex h-12 items-center gap-1 px-2 lg:px-6`}>
@@ -248,7 +275,7 @@ export function Pantalla({ titulo, volver, accion, pie, ancho = 'normal', marca 
           ) : (
             <button
               type="button"
-              onClick={() => setMenuAbierto(true)}
+              onClick={() => setMenu('abierto')}
               aria-label="Abrir el menú"
               className={`${BOTON_ICONO} lg:hidden`}
             >
@@ -280,7 +307,7 @@ export function Pantalla({ titulo, volver, accion, pie, ancho = 'normal', marca 
 
       {pie && (
         <footer
-          className={`fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(0,0,0,0.06)] ${
+          className={`fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(0,0,0,0.06)] transition-[left] duration-200 ease-out motion-reduce:transition-none ${
             lateralAbierto ? 'lg:left-56' : 'lg:left-16'
           }`}
         >
