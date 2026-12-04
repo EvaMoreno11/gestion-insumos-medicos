@@ -2,6 +2,7 @@ package com.evamoreno.inventario.cliente;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +10,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -25,6 +27,8 @@ import com.evamoreno.inventario.common.Pagina;
 import com.evamoreno.inventario.common.RecursoNoEncontradoException;
 import com.evamoreno.inventario.common.TextoBusqueda;
 import com.evamoreno.inventario.precio.CategoriaPrecioService;
+import com.evamoreno.inventario.resumen.MedallasClientes;
+import com.evamoreno.inventario.resumen.MedallasClientes.Clasificacion;
 
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -39,17 +43,21 @@ public class ClienteService {
 
     private final ClienteRepository clientes;
     private final CategoriaPrecioService categoriasPrecio;
+    private final MedallasClientes medallas;
 
-    public ClienteService(ClienteRepository clientes, CategoriaPrecioService categoriasPrecio) {
+    public ClienteService(ClienteRepository clientes, CategoriaPrecioService categoriasPrecio,
+            MedallasClientes medallas) {
         this.clientes = clientes;
         this.categoriasPrecio = categoriasPrecio;
+        this.medallas = medallas;
     }
 
     // ------------------------------------------------------------------ consultas
 
     /**
      * Busca por nombre o RUC/DNI del cliente, o por el nombre o el contacto de alguno de sus locales.
-     * Cada palabra debe coincidir con el inicio de una palabra de esos datos.
+     * Cada palabra debe coincidir con el inicio de una palabra de esos datos. Van de mejor a menos bueno (por su
+     * medalla: lo que dejaron en los últimos 12 meses); al final, por nombre, los que no compraron en ese tiempo.
      */
     @Transactional(readOnly = true)
     public Pagina<Resumen> buscar(String buscar, boolean incluirInactivos, int pagina, int tamano) {
@@ -70,11 +78,16 @@ public class ClienteService {
             }
             return cb.and(condiciones.toArray(Predicate[]::new));
         };
-        PageRequest pageRequest = PageRequest.of(Math.max(pagina, 0), Math.clamp(tamano, 1, TAMANO_MAXIMO_PAGINA),
-                Sort.by("nombre"));
+        PageRequest pageRequest = PageRequest.of(Math.max(pagina, 0), Math.clamp(tamano, 1, TAMANO_MAXIMO_PAGINA));
+        Map<Long, Clasificacion> clasificacion = medallas.calcular();
+        // Por nombre y luego por puesto (el orden se mantiene entre los del mismo puesto: los sin compras, por nombre)
+        List<Cliente> ordenados = new ArrayList<>(clientes.findAll(filtro, Sort.by("nombre")));
+        ordenados.sort(Comparator.comparingInt(c -> clasificacionDe(clasificacion, c).puesto()));
+        int desde = (int) Math.min(pageRequest.getOffset(), ordenados.size());
+        int hasta = Math.min(desde + pageRequest.getPageSize(), ordenados.size());
         Map<BigDecimal, String> letras = categoriasPrecio.letrasPorPorcentaje();
-        return Pagina.de(clientes.findAll(filtro, pageRequest),
-                c -> Resumen.de(c, letras, localesEncontrados(c, tokens)));
+        return Pagina.de(new PageImpl<>(ordenados.subList(desde, hasta), pageRequest, ordenados.size()),
+                c -> Resumen.de(c, letras, localesEncontrados(c, tokens), clasificacionDe(clasificacion, c)));
     }
 
     /** Locales del cliente cuyo nombre o contacto contiene alguna de las palabras buscadas. */
@@ -206,7 +219,11 @@ public class ClienteService {
     }
 
     private Detalle detalle(Cliente cliente) {
-        return Detalle.de(cliente, categoriasPrecio.letrasPorPorcentaje());
+        return Detalle.de(cliente, categoriasPrecio.letrasPorPorcentaje(), medallas.de(cliente.getId()));
+    }
+
+    private static Clasificacion clasificacionDe(Map<Long, Clasificacion> clasificacion, Cliente cliente) {
+        return clasificacion.getOrDefault(cliente.getId(), Clasificacion.SIN_COMPRAS);
     }
 
     private static String limpiarOpcional(String texto) {

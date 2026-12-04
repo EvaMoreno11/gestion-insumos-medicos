@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { mensajeDe } from '../api/http'
 import { categoriasPrecio, clientes, resumen } from '../api/recursos'
-import type { LocalDatos, ProductoComprado } from '../api/tipos'
+import type { ClienteResumen, LocalDatos, ProductoComprado } from '../api/tipos'
 import { Aviso, Boton, BotonEnlace, Buscador, Campo, Cargando, EstadoCarga, Etiqueta, Tarjeta, Vacio } from '../componentes/basicos'
-import { DatosCliente, SelectorCategoria } from '../componentes/dominio'
+import { DatosCliente, MedallaDelCliente, SelectorCategoria } from '../componentes/dominio'
 import { Pantalla } from '../componentes/Pantalla'
 import { TextoGanancia } from '../componentes/resumen'
 import { useBusquedaEnUrl, useCarga, useListaConVerMas, useRetardo } from '../hooks'
@@ -61,6 +61,8 @@ export function Clientes() {
 
 // ------------------------------------------------------------------ formulario
 
+type Clasificacion = Pick<ClienteResumen, 'medalla' | 'dormido' | 'diasSinComprar'>
+
 const LOCAL_VACIO: LocalDatos = { nombre: '', direccion: '', contacto: '', telefono: '' }
 
 export function ClienteFormulario() {
@@ -78,6 +80,7 @@ export function ClienteFormulario() {
   const [observaciones, setObservaciones] = useState('')
   const [plazo, setPlazo] = useState('')
   const [locales, setLocales] = useState<LocalDatos[]>([{ ...LOCAL_VACIO }])
+  const [clasificacion, setClasificacion] = useState<Clasificacion>()
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
 
@@ -102,6 +105,7 @@ export function ClienteFormulario() {
             telefono: l.telefono ?? '',
           })),
         )
+        setClasificacion({ medalla: c.medalla, dormido: c.dormido, diasSinComprar: c.diasSinComprar })
         setCargado(true)
       })
       .catch((e: unknown) => setError(mensajeDe(e)))
@@ -156,7 +160,7 @@ export function ClienteFormulario() {
         </div>
       )}
       {id !== null && pestana === 'productos' ? (
-        <ProductosDelCliente id={id} />
+        <ProductosDelCliente id={id} clasificacion={clasificacion} />
       ) : !cargado ? (
         error ? (
           <Aviso tipo="error">{error}</Aviso>
@@ -253,15 +257,23 @@ export function ClienteFormulario() {
   )
 }
 
-/** Lo que compró el cliente en lo que va del año, con la ganancia que dejó (uso interno). */
-function ComprasDelCliente({ id }: { id: number }) {
+/**
+ * Su medalla y lo que compró en lo que va del año, con la ganancia que dejó (uso interno).
+ */
+function ComprasDelCliente({ id, clasificacion }: { id: number; clasificacion?: Clasificacion }) {
   const { datos } = useCarga(() => resumen.cliente(id), id)
   if (!datos) {
     return null
   }
+  const medalla = clasificacion && (clasificacion.medalla || clasificacion.dormido) && (
+    <div className="mb-3 border-b border-slate-100 pb-3">
+      <MedallaDelCliente cliente={clasificacion} />
+    </div>
+  )
   if (datos.pedidos === 0) {
     return (
       <Tarjeta>
+        {medalla}
         <p className="text-sm text-slate-600">
           Este año todavía no tiene pedidos despachados
           {datos.ultimoPedido ? ` · último pedido el ${fechaDia(datos.ultimoPedido)}` : ''}.
@@ -271,6 +283,7 @@ function ComprasDelCliente({ id }: { id: number }) {
   }
   return (
     <Tarjeta>
+      {medalla}
       <p className="text-xs uppercase tracking-wide text-slate-500">Este año</p>
       <p className="mt-1">
         Compró <strong>{dinero(datos.ventas)}</strong> · {datos.pedidos} {datos.pedidos === 1 ? 'pedido' : 'pedidos'}
@@ -296,7 +309,7 @@ function ComprasDelCliente({ id }: { id: number }) {
  * precio, la fecha y la cantidad, primero lo comprado más recientemente. Al tocar un producto se ven todas sus
  * ventas.
  */
-function ProductosDelCliente({ id }: { id: number }) {
+function ProductosDelCliente({ id, clasificacion }: { id: number; clasificacion?: Clasificacion }) {
   const { texto, setTexto, buscado } = useBusquedaEnUrl()
   const { datos, cargando, error, lista, verMas, cargandoMas, errorMas } = useListaConVerMas(
     (pagina) => clientes.productos(id, { buscar: buscado, pagina }),
@@ -308,7 +321,7 @@ function ProductosDelCliente({ id }: { id: number }) {
 
   return (
     <div className="space-y-3">
-      <ComprasDelCliente id={id} />
+      <ComprasDelCliente id={id} clasificacion={clasificacion} />
       <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar producto…" />
       <EstadoCarga cargando={cargando} error={error} hayDatos={datos !== undefined}>
         {datos && total > 0 && (

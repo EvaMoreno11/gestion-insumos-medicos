@@ -7,6 +7,7 @@ import type {
   CostoPedido,
   DocumentoPedido,
   EstadoStock,
+  MedallaCliente,
   PedidoItem,
   ProductoResumen,
 } from '../api/tipos'
@@ -66,15 +67,97 @@ export function SelectorDocumento({
  */
 export function DatosCliente({ cliente }: { cliente: ClienteResumen }) {
   return (
-    <span className="min-w-0 flex-1">
-      <span className="block font-semibold leading-snug break-words">{cliente.nombre}</span>
-      {cliente.rucDni && <span className="block text-sm text-slate-500">{cliente.rucDni}</span>}
-      {cliente.localesEncontrados?.map((l, i) => (
-        <span key={i} className="block text-sm break-words text-marca">
-          {unir(' · ', l.nombre && `Local: ${l.nombre}`, l.contacto && `Contacto: ${l.contacto}`)}
-        </span>
-      ))}
+    <span className="flex min-w-0 flex-1 items-start gap-2">
+      {/* Siempre ocupa su lugar: así los nombres quedan alineados aunque alguno no tenga medalla */}
+      <span className="w-7 shrink-0 pt-0.5 text-center">
+        <Medalla medalla={cliente.medalla} dormido={cliente.dormido} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold leading-snug break-words">{cliente.nombre}</span>
+        {cliente.rucDni && <span className="block text-sm text-slate-500">{cliente.rucDni}</span>}
+        {cliente.dormido && cliente.diasSinComprar !== null ? (
+          <span className="block text-sm text-amber-700">No compra hace {cliente.diasSinComprar} días</span>
+        ) : (
+          !cliente.medalla && <span className="block text-sm text-slate-500">Sin compras en el último año</span>
+        )}
+        {cliente.localesEncontrados?.map((l, i) => (
+          <span key={i} className="block text-sm break-words text-marca">
+            {unir(' · ', l.nombre && `Local: ${l.nombre}`, l.contacto && `Contacto: ${l.contacto}`)}
+          </span>
+        ))}
+      </span>
     </span>
+  )
+}
+
+// ---------------------------------------------------------------- medallas de los clientes
+
+const MEDALLAS: Record<MedallaCliente, { icono: string; nombre: string; descripcion: string }> = {
+  ORO: { icono: '🥇', nombre: 'oro', descripcion: 'Está entre los que más te dejan' },
+  PLATA: { icono: '🥈', nombre: 'plata', descripcion: 'Te deja bien, después de los de oro' },
+  BRONCE: { icono: '🥉', nombre: 'bronce', descripcion: 'Compra, pero te deja menos que los demás' },
+}
+
+/**
+ * 🥇🥈🥉 por lo que dejó en los últimos 12 meses (el 20 % que más dejó, el 30 % siguiente y el resto) y 💤 en la
+ * esquina si no compra hace más de 60 días. Nada si no compró en el año y no está dormido.
+ */
+export function Medalla({
+  medalla,
+  dormido,
+  grande = false,
+}: {
+  medalla: MedallaCliente | null
+  dormido: boolean
+  grande?: boolean
+}) {
+  if (!medalla && !dormido) {
+    return null
+  }
+  const texto = medalla ? `Cliente ${MEDALLAS[medalla].nombre}${dormido ? ', dormido' : ''}` : 'Cliente dormido'
+  return (
+    <span
+      role="img"
+      aria-label={texto}
+      title={texto}
+      className={`relative inline-block leading-none ${grande ? 'text-4xl' : 'text-xl'}`}
+    >
+      {medalla ? MEDALLAS[medalla].icono : '💤'}
+      {medalla && dormido && <span className="absolute -top-1 -right-2 text-[0.55em]">💤</span>}
+    </span>
+  )
+}
+
+/** Para la ficha: la medalla en grande, qué significa y, si está dormido, hace cuánto no compra. */
+export function MedallaDelCliente({
+  cliente,
+}: {
+  cliente: Pick<ClienteResumen, 'medalla' | 'dormido' | 'diasSinComprar'>
+}) {
+  const { medalla, dormido, diasSinComprar } = cliente
+  if (!medalla && !dormido) {
+    return null
+  }
+  return (
+    <div className="flex items-center gap-3">
+      <span className="w-12 shrink-0 text-center">
+        <Medalla medalla={medalla} dormido={dormido} grande />
+      </span>
+      <div className="min-w-0">
+        {medalla ? (
+          <>
+            <p className="text-lg font-semibold leading-snug">Cliente {MEDALLAS[medalla].nombre}</p>
+            <p className="text-sm text-slate-600">{MEDALLAS[medalla].descripcion}</p>
+            <p className="text-xs text-slate-500">Según lo que te dejó en los últimos 12 meses</p>
+          </>
+        ) : (
+          <p className="font-semibold">Sin compras en el último año</p>
+        )}
+        {dormido && diasSinComprar !== null && (
+          <p className="text-sm text-amber-700">Dormido: no compra hace {diasSinComprar} días</p>
+        )}
+      </div>
+    </div>
   )
 }
 

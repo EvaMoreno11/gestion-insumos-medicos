@@ -4,6 +4,7 @@ import type { ClienteTop, DetallesResumen, Resumen } from '../api/tipos'
 import { useAvisos } from '../avisos-contexto'
 import { dineroVisible, fechaDia, rangoFechas, unir } from '../util/formato'
 import { Tarjeta, Vacio } from './basicos'
+import { Medalla } from './dominio'
 import { Indicador, TextoGanancia } from './resumen'
 
 // ---------------------------------------------------------------- indicadores del periodo
@@ -313,6 +314,9 @@ function MejoresClientes({ clientes, oculto }: { clientes: ClienteTop[]; oculto:
               <li key={c.clienteId}>
                 <Link to={`/clientes/${c.clienteId}`} className="flex items-start gap-3 py-2">
                   <span className="w-5 shrink-0 text-slate-400">{i + 1}</span>
+                  <span className="w-7 shrink-0 text-center">
+                    <Medalla medalla={c.medalla} dormido={c.dormido} />
+                  </span>
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium leading-snug">{c.nombre}</span>
                     <span className="block text-sm text-slate-500">

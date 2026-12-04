@@ -56,7 +56,8 @@ public class ResumenService {
      * Cada línea de los pedidos despachados en [inicio, fin), con lo vendido y lo que costó.
      * Una línea "sin costo" (escrita a mano, o con un lote de costo desconocido) no entra en la ganancia.
      */
-    private static final String LINEAS_VENDIDAS = """
+    /** Líneas vendidas (pedidos despachados) entre :inicio y :fin, con su venta y costo. También la usan las medallas. */
+    static final String LINEAS_VENDIDAS = """
             SELECT p.id AS pedido_id, p.cliente_id, i.producto_id, i.cantidad,
                    to_char(p.despachado_en AT TIME ZONE :zona, 'YYYY-MM') AS mes,
                    COALESCE(i.cantidad * i.precio_unitario, 0) AS venta,
@@ -75,11 +76,13 @@ public class ResumenService {
     private final JdbcClient jdbc;
     private final EntityManager entityManager;
     private final Clock clock;
+    private final MedallasClientes medallas;
 
-    public ResumenService(JdbcClient jdbc, EntityManager entityManager, Clock clock) {
+    public ResumenService(JdbcClient jdbc, EntityManager entityManager, Clock clock, MedallasClientes medallas) {
         this.jdbc = jdbc;
         this.entityManager = entityManager;
         this.clock = clock;
+        this.medallas = medallas;
     }
 
     // ================================================================== pantalla principal
@@ -229,6 +232,7 @@ public class ResumenService {
      * (la pantalla muestra los primeros y puede ordenarlos por ganancia).
      */
     private List<ClienteTop> mejoresClientes(Periodo periodo) {
+        Map<Long, MedallasClientes.Clasificacion> clasificacion = medallas.calcular();
         return consulta("""
                 SELECT c.id, c.nombre, COUNT(DISTINCT lineas.pedido_id) AS pedidos, SUM(lineas.venta) AS ventas,
                        COALESCE(SUM(lineas.venta) FILTER (WHERE NOT lineas.sin_costo), 0) AS ventas_con_costo,
@@ -242,8 +246,10 @@ public class ResumenService {
                     Totales t = new Totales(dinero(rs, "ventas"),
                             dinero(rs, "ventas").subtract(dinero(rs, "ventas_con_costo")), dinero(rs, "costo"),
                             rs.getLong("pedidos"));
+                    MedallasClientes.Clasificacion c = clasificacion.getOrDefault(rs.getLong("id"),
+                            MedallasClientes.Clasificacion.SIN_COMPRAS);
                     return new ClienteTop(rs.getLong("id"), rs.getString("nombre"), t.pedidos(), t.ventas(),
-                            t.ganancia(), t.margen());
+                            t.ganancia(), t.margen(), c.medalla(), c.dormido());
                 })
                 .list();
     }

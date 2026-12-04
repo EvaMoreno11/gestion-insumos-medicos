@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.evamoreno.inventario.precio.CategoriaPrecioService;
+import com.evamoreno.inventario.resumen.MedallasClientes.Clasificacion;
+import com.evamoreno.inventario.resumen.MedallasClientes.Medalla;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
@@ -91,12 +93,20 @@ public final class ClienteDto {
      * @param localesEncontrados locales cuyo nombre o contacto coincide con la búsqueda, para mostrar por qué
      *                           apareció el cliente; vacío si no se buscó nada o solo coincidió su nombre o RUC
      */
+    /**
+     * @param medalla        🥇🥈🥉 por lo que dejó en los últimos 12 meses; null si no compró en ese tiempo
+     * @param dormido        💤: su último pedido fue hace más de 60 días
+     * @param diasSinComprar días desde su último pedido despachado; null si nunca compró
+     */
     public record Resumen(Long id, String nombre, String rucDni, BigDecimal porcentaje, String categoria,
-            boolean activo, List<LocalEncontrado> localesEncontrados) {
+            boolean activo, List<LocalEncontrado> localesEncontrados, Medalla medalla, boolean dormido,
+            Integer diasSinComprar) {
 
-        static Resumen de(Cliente c, Map<BigDecimal, String> letras, List<LocalEncontrado> localesEncontrados) {
+        static Resumen de(Cliente c, Map<BigDecimal, String> letras, List<LocalEncontrado> localesEncontrados,
+                Clasificacion clasificacion) {
             return new Resumen(c.getId(), c.getNombre(), c.getRucDni(), c.getPorcentaje(),
-                    CategoriaPrecioService.letraDe(letras, c.getPorcentaje()), c.isActivo(), localesEncontrados);
+                    CategoriaPrecioService.letraDe(letras, c.getPorcentaje()), c.isActivo(), localesEncontrados,
+                    clasificacion.medalla(), clasificacion.dormido(), clasificacion.diasSinComprar());
         }
     }
 
@@ -110,13 +120,14 @@ public final class ClienteDto {
 
     public record Detalle(Long id, String nombre, String rucDni, BigDecimal porcentaje, String categoria,
             String observaciones, Integer plazoDias, boolean activo, List<LocalResponse> locales, Instant creadoEn,
-            Instant actualizadoEn) {
+            Instant actualizadoEn, Medalla medalla, boolean dormido, Integer diasSinComprar) {
 
-        static Detalle de(Cliente c, Map<BigDecimal, String> letras) {
+        static Detalle de(Cliente c, Map<BigDecimal, String> letras, Clasificacion clasificacion) {
             return new Detalle(c.getId(), c.getNombre(), c.getRucDni(), c.getPorcentaje(),
                     CategoriaPrecioService.letraDe(letras, c.getPorcentaje()), c.getObservaciones(),
                     c.getPlazoDias(), c.isActivo(),
-                    c.getLocales().stream().map(LocalResponse::de).toList(), c.getCreadoEn(), c.getActualizadoEn());
+                    c.getLocales().stream().map(LocalResponse::de).toList(), c.getCreadoEn(), c.getActualizadoEn(),
+                    clasificacion.medalla(), clasificacion.dormido(), clasificacion.diasSinComprar());
         }
     }
 }
