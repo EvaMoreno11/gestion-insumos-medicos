@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'react-router'
 import { mensajeDe } from './api/http'
 import { pedidos, type ConsultaPeriodo } from './api/recursos'
 import type { TipoPeriodo } from './api/tipos'
+import { alternarTema, suscribirTema, temaActual } from './tema'
 import { diaLocal, fechaDia, sumarDias } from './util/formato'
 import { guardarPreferencia, leerPreferencia } from './util/preferencias'
 import { abreTeclado, deslizoVertical, type Punto } from './util/teclado'
@@ -288,6 +289,12 @@ export function useMontosOcultos(): [boolean, () => void] {
     setOcultos(!ocultos)
   }
   return [ocultos, alternar]
+}
+
+/** La luna o el sol del inicio: modo oscuro o claro (ver tema.ts). */
+export function useModoOscuro(): [boolean, () => void] {
+  const tema = useSyncExternalStore(suscribirTema, temaActual)
+  return [tema === 'oscuro', alternarTema]
 }
 
 /** En la PC, la barra lateral abierta (iconos y nombres) o cerrada (solo iconos). Se recuerda en este dispositivo. */

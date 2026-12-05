@@ -26,7 +26,7 @@ export function SelectorPeriodo({
 
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-200 p-1 lg:max-w-xl" role="tablist" aria-label="Periodo">
+      <div className="grid grid-cols-4 gap-1 rounded-xl bg-pestanas p-1 lg:max-w-xl" role="tablist" aria-label="Periodo">
         {PERIODOS.map((p) => (
           <button
             key={p.valor}
@@ -143,8 +143,8 @@ export function Indicador({
 
 // ---------------------------------------------------------------- gráfico
 
-/** Tono más claro de la marca para los meses anteriores; el mes actual va en el color de la marca. */
-const TONO_MESES_ANTERIORES = '#6f93b8'
+/** Tono más suave de la marca para los meses anteriores; el mes actual va en el color de la marca. */
+const TONO_MESES_ANTERIORES = 'var(--color-marca-suave)'
 
 /**
  * Ventas por mes (12 columnas). Tocar o pasar sobre una columna muestra sus cifras arriba;

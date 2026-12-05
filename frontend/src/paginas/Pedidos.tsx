@@ -33,7 +33,7 @@ export default function Pedidos() {
         </div>
       }
     >
-      <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-200 p-1 lg:mx-auto lg:max-w-xl" role="tablist">
+      <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-pestanas p-1 lg:mx-auto lg:max-w-xl" role="tablist">
         {PESTANAS.map((p) => (
           <button
             key={p.estado}

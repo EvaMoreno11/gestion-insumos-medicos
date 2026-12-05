@@ -114,7 +114,7 @@ function EnlacesMenu({ compacto = false, onElegir }: { compacto?: boolean; onEle
               <span
                 aria-label={s.textoAviso?.(cantidad)}
                 className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold ${
-                  s.urgente ? 'bg-red-600 text-white' : 'bg-amber-400 text-slate-900'
+                  s.urgente ? 'bg-red-600 text-blanco' : 'bg-amber-400 text-noche'
                 } ${compacto ? 'absolute -right-0.5 -top-0.5' : ''}`}
               >
                 {cantidad}
@@ -207,7 +207,7 @@ function MenuDesplegable({ cerrando, onCerrar }: { cerrando: boolean; onCerrar: 
         type="button"
         aria-label="Cerrar el menú"
         onClick={onCerrar}
-        className={`absolute inset-0 bg-slate-900/40 ${cerrando ? 'fondo-desaparece' : 'fondo-aparece'}`}
+        className={`absolute inset-0 bg-noche/40 ${cerrando ? 'fondo-desaparece' : 'fondo-aparece'}`}
       />
       <div
         className={`absolute inset-y-0 left-0 flex w-[80%] max-w-xs flex-col bg-white pt-[env(safe-area-inset-top)] shadow-2xl ${

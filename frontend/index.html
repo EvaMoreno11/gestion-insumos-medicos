@@ -4,6 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" />
+    <script>
+      // Modo oscuro sin destello blanco: la clase se pone antes de dibujar. La misma regla que src/tema.ts:
+      // lo elegido en este dispositivo o, si no se eligió nada, lo que tenga el celular o la PC.
+      try {
+        var tema = localStorage.getItem('tema')
+        if (tema === 'oscuro' || (tema !== 'claro' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('oscuro')
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#1e293b')
+        }
+      } catch (e) {}
+    </script>
     <meta name="description" content="Inventario y pedidos de insumos médicos" />
 
     <!-- Para instalarla en el celular: en iPhone, Safari > Compartir > Agregar a inicio -->

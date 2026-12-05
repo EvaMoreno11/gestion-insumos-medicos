@@ -56,7 +56,7 @@ export default function Importar() {
   return (
     <Pantalla titulo="Importar desde Excel" volver="/configuracion">
       <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200 p-1" role="tablist" aria-label="Qué importar">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-pestanas p-1" role="tablist" aria-label="Qué importar">
           {(['inventario', 'clientes'] as Tipo[]).map((t) => (
             <button
               key={t}

@@ -6,7 +6,7 @@ import { Link } from 'react-router'
 type Variante = 'primario' | 'secundario' | 'contorno' | 'peligro' | 'texto'
 
 const ESTILOS: Record<Variante, string> = {
-  primario: 'bg-marca text-white active:bg-marca-oscuro disabled:bg-slate-300',
+  primario: 'bg-marca-boton text-blanco active:bg-marca-oscuro disabled:bg-slate-300',
   secundario: 'bg-white text-marca border border-slate-300 active:bg-slate-100 disabled:text-slate-400',
   /** Blanco con borde gris claro y letras plomo: los botones "+ Nuevo…" del pie de las listas */
   contorno: 'bg-white text-slate-700 border-2 border-slate-300 active:bg-slate-100 lg:hover:bg-slate-50 disabled:text-slate-400',

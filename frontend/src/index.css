@@ -5,6 +5,66 @@
   --color-marca: #1f4e79;
   --color-marca-oscuro: #163a5a;
   --color-marca-claro: #e8f0f7;
+  /* Fondo de los botones principales y de las opciones elegidas (con letras blancas) */
+  --color-marca-boton: #1f4e79;
+  /* Columnas de los meses anteriores en el gráfico de ventas (el mes actual va en el color de la marca) */
+  --color-marca-suave: #6f93b8;
+  /* Fondo de las pestañas ("Este mes", "Mes pasado"…); la elegida va en blanco */
+  --color-pestanas: #e2e8f0;
+  /* No cambian en modo oscuro: letras blancas sobre un color, el velo detrás de una ventana y el visor de PDF */
+  --color-blanco: #ffffff;
+  --color-noche: #0f172a;
+  --color-pizarra: #334155;
+}
+
+/*
+ * Modo oscuro "azul noche" (src/tema.ts pone la clase "oscuro" en <html>). Las pantallas usan las mismas clases que en
+ * modo claro; aquí cambia el color que hay detrás de cada una:
+ * - los grises se invierten: el fondo (slate-100) pasa a azul noche y las letras (slate-900) a casi blanco;
+ * - el blanco de tarjetas, barras y campos (bg-white) pasa a azul oscuro. Por eso, para letras que deben seguir
+ *   blancas sobre un color se usa text-blanco, no text-white;
+ * - el azul de la marca se aclara para leerse sobre el fondo oscuro (los botones usan bg-marca-boton);
+ * - los fondos de aviso (rojo, verde, ámbar) quedan como un tinte transparente y sus letras se aclaran.
+ * El PDF y el Excel no cambian: siempre salen en blanco.
+ */
+.oscuro {
+  color-scheme: dark;
+  --color-white: #1e293b;
+  --color-slate-50: #182234;
+  --color-slate-100: #0f172a;
+  --color-slate-200: #334155;
+  --color-slate-300: #475569;
+  --color-slate-400: #7c8aa0;
+  --color-slate-500: #94a3b8;
+  --color-slate-600: #a9b5c6;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #f1f5f9;
+  --color-marca: #8cc0ef;
+  --color-marca-oscuro: #26598b;
+  --color-marca-claro: rgb(140 192 239 / 0.14);
+  --color-marca-boton: #2f6fad;
+  --color-marca-suave: #3f6b96;
+  --color-pestanas: #0b1222;
+  --color-red-50: rgb(239 68 68 / 0.12);
+  --color-red-100: rgb(239 68 68 / 0.2);
+  --color-red-200: rgb(239 68 68 / 0.4);
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-emerald-50: rgb(16 185 129 / 0.12);
+  --color-emerald-100: rgb(16 185 129 / 0.2);
+  --color-emerald-200: rgb(16 185 129 / 0.4);
+  --color-emerald-700: #34d399;
+  --color-emerald-800: #6ee7b7;
+  --color-emerald-900: #a7f3d0;
+  --color-amber-50: rgb(245 158 11 / 0.12);
+  --color-amber-100: rgb(245 158 11 / 0.2);
+  --color-amber-200: rgb(245 158 11 / 0.4);
+  --color-amber-300: rgb(245 158 11 / 0.55);
+  --color-amber-700: #fbbf24;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
+  --color-amber-950: #fef3c7;
 }
 
 html {

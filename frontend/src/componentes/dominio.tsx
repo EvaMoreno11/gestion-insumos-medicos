@@ -267,11 +267,11 @@ export function SelectorCategoria({
                 onCambio(Number(c.porcentaje))
               }}
               className={`flex min-h-16 flex-col items-center justify-center rounded-xl border-2 ${
-                elegido ? 'border-marca bg-marca text-white' : 'border-slate-300 bg-white text-slate-800'
+                elegido ? 'border-marca-boton bg-marca-boton text-blanco' : 'border-slate-300 bg-white text-slate-800'
               }`}
             >
               <span className="text-2xl font-bold leading-none">{c.letra}</span>
-              <span className={`mt-1 text-xs ${elegido ? 'text-white/80' : 'text-slate-500'}`}>
+              <span className={`mt-1 text-xs ${elegido ? 'text-blanco/80' : 'text-slate-500'}`}>
                 {porcentaje(Number(c.porcentaje))}
               </span>
             </button>
@@ -285,7 +285,7 @@ export function SelectorCategoria({
             onCambio(textoOtro === '' ? null : Number(textoOtro))
           }}
           className={`flex min-h-16 flex-col items-center justify-center rounded-xl border-2 text-sm font-semibold ${
-            otro ? 'border-marca bg-marca text-white' : 'border-slate-300 bg-white text-slate-800'
+            otro ? 'border-marca-boton bg-marca-boton text-blanco' : 'border-slate-300 bg-white text-slate-800'
           }`}
         >
           Otro

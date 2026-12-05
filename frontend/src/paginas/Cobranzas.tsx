@@ -80,7 +80,7 @@ export default function Cobranzas() {
 
             {/* En el celular, en dos filas (4 pestañas: 2 + 2; con "A favor": 3 + 2); en la PC, en una sola */}
             <div
-              className={`grid gap-1 rounded-xl bg-slate-200 p-1 ${
+              className={`grid gap-1 rounded-xl bg-pestanas p-1 ${
                 pestanas.length > 4 ? 'grid-cols-3 lg:max-w-3xl lg:grid-cols-5' : 'grid-cols-2 lg:max-w-2xl lg:grid-cols-4'
               }`}
               role="tablist"
