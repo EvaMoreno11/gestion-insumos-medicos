@@ -99,7 +99,7 @@ export default function Proveedores() {
           </Tarjeta>
         )}
 
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200 p-1 lg:max-w-md" role="tablist">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-pestanas p-1 lg:max-w-md" role="tablist">
           {[
             { valor: false, titulo: `Por pagar${porPagar > 0 ? ` (${porPagar})` : ''}` },
             { valor: true, titulo: 'Pagadas' },

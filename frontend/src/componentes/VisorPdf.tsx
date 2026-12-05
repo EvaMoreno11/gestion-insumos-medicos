@@ -89,22 +89,22 @@ export function VisorPdf({ archivo, nombre, titulo, onCerrar, onFallo }: Props) 
   const factor = ACERCAMIENTOS[acercamiento]
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-700" role="dialog" aria-modal="true" aria-label={titulo}>
-      <header className="flex items-center gap-1 bg-slate-900 pt-[env(safe-area-inset-top)] pr-4 text-white">
+    <div className="fixed inset-0 z-50 flex flex-col bg-pizarra" role="dialog" aria-modal="true" aria-label={titulo}>
+      <header className="flex items-center gap-1 bg-noche pt-[env(safe-area-inset-top)] pr-4 text-blanco">
         <button
           type="button"
           onClick={onCerrar}
-          className="flex h-12 w-12 shrink-0 items-center justify-center text-3xl leading-none active:bg-white/15"
+          className="flex h-12 w-12 shrink-0 items-center justify-center text-3xl leading-none active:bg-blanco/15"
           aria-label="Cerrar"
         >
           ×
         </button>
         <h2 className="min-w-0 flex-1 truncate font-semibold">{titulo}</h2>
-        {proporciones.length > 1 && <span className="shrink-0 text-sm text-slate-300">{proporciones.length} páginas</span>}
+        {proporciones.length > 1 && <span className="shrink-0 text-sm text-blanco/75">{proporciones.length} páginas</span>}
       </header>
 
       <div ref={setArea} className="flex-1 overflow-auto overscroll-contain px-3 py-4">
-        {!documento && <p className="pt-10 text-center text-slate-200">Abriendo el PDF…</p>}
+        {!documento && <p className="pt-10 text-center text-blanco/85">Abriendo el PDF…</p>}
         {documento &&
           ancho > 0 &&
           proporciones.map((proporcion, i) => (

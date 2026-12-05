@@ -67,7 +67,7 @@ export function AvisoVersion() {
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="min-h-11 rounded-xl bg-marca px-4 text-sm font-semibold text-white active:bg-marca-oscuro"
+          className="min-h-11 rounded-xl bg-marca-boton px-4 text-sm font-semibold text-blanco active:bg-marca-oscuro"
         >
           Actualizar
         </button>

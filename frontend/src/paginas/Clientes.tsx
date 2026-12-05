@@ -137,7 +137,7 @@ export function ClienteFormulario() {
   return (
     <Pantalla titulo={id === null ? 'Nuevo cliente' : nombre || 'Cliente'} volver="/clientes">
       {id !== null && (
-        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-200 p-1" role="tablist">
+        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-pestanas p-1" role="tablist">
           {(
             [
               ['productos', 'Productos que compra'],

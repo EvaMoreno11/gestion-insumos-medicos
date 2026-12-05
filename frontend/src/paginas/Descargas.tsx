@@ -67,7 +67,7 @@ export default function Descargas() {
             Los productos que tienen stock mínimo, por categoría, con los datos del negocio. Sin costos ni cantidades.
           </p>
 
-          <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-200 p-1" role="tablist" aria-label="Precios">
+          <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-pestanas p-1" role="tablist" aria-label="Precios">
             {[
               { valor: false, titulo: 'Sin precios' },
               { valor: true, titulo: 'Con precios' },

@@ -34,7 +34,7 @@ export default function Entrada() {
 
   return (
     <Pantalla titulo="Registrar entrada" volver="/" ancho="amplio">
-      <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-200 p-1 lg:max-w-xl" role="tablist">
+      <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-pestanas p-1 lg:max-w-xl" role="tablist">
         {PESTANAS.map((p) => (
           <button
             key={p.clave}
