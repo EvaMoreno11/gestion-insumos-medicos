@@ -165,6 +165,8 @@ export const pedidos = {
   anular: (id: number) => api<Pedido>(`/api/pedidos/${id}/anular`, { metodo: 'POST' }),
   /** Pasa un pedido pendiente al primer lugar de la fila: se queda primero con el stock que necesita */
   atenderPrimero: (id: number) => api<void>(`/api/pedidos/${id}/primero`, { metodo: 'POST' }),
+  /** Une a su nota lo que ya hay de un saldo (lo que falta sigue en el saldo). Devuelve la nota */
+  unirSaldo: (id: number) => api<Pedido>(`/api/pedidos/${id}/unir`, { metodo: 'POST' }),
   /** Cómo paga: null = sin anotar; 0 = contado; N = crédito a N días. Queda como el plazo habitual del cliente */
   definirPlazo: (id: number, plazoDias: number | null) =>
     api<Pedido>(`/api/pedidos/${id}/plazo`, { metodo: 'PUT', cuerpo: { plazoDias } }),
