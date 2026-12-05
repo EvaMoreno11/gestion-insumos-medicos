@@ -28,8 +28,10 @@ import com.evamoreno.inventario.pedido.PedidoDto.DespacharRequest;
 import com.evamoreno.inventario.pedido.PedidoDto.Detalle;
 import com.evamoreno.inventario.pedido.PedidoDto.ItemActualizarRequest;
 import com.evamoreno.inventario.pedido.PedidoDto.ItemRequest;
+import com.evamoreno.inventario.pedido.PedidoDto.LotesElegidosRequest;
 import com.evamoreno.inventario.pedido.PedidoDto.Numeracion;
 import com.evamoreno.inventario.pedido.PedidoDto.NumeracionRequest;
+import com.evamoreno.inventario.pedido.PedidoDto.OpcionesDeLotes;
 import com.evamoreno.inventario.pedido.PedidoDto.PagoRequest;
 import com.evamoreno.inventario.pedido.PedidoDto.PlazoRequest;
 import com.evamoreno.inventario.pedido.PedidoDto.PorComprar;
@@ -220,6 +222,30 @@ public class PedidoController {
     public Detalle vincularProducto(@PathVariable Long id, @PathVariable Long itemId,
             @Valid @RequestBody VincularProductoRequest request) {
         return service.vincularProducto(id, itemId, request.productoId());
+    }
+
+    @GetMapping("/{id}/items/{itemId}/lotes")
+    @Operation(summary = "Ver entre qué lotes se puede elegir para un ítem pendiente",
+            description = "Cuántas unidades le tocan en la fila (los lotes elegidos deben sumar eso) y cuántas puede "
+                    + "usar de cada lote.")
+    public OpcionesDeLotes opcionesDeLotes(@PathVariable Long id, @PathVariable Long itemId) {
+        return service.opcionesDeLotes(id, itemId);
+    }
+
+    @PutMapping("/{id}/items/{itemId}/lotes")
+    @Operation(summary = "Elegir a mano de qué lotes sale un ítem pendiente",
+            description = "Por ejemplo, todo de un lote. Se ve en el pedido y en la hoja para alistar, y al despachar "
+                    + "salen esos lotes. Si después cambia la cantidad del ítem o ya no hay esas unidades, vuelve a "
+                    + "lo automático.")
+    public Detalle elegirLotes(@PathVariable Long id, @PathVariable Long itemId,
+            @Valid @RequestBody LotesElegidosRequest request) {
+        return service.elegirLotes(id, itemId, request);
+    }
+
+    @DeleteMapping("/{id}/items/{itemId}/lotes")
+    @Operation(summary = "Volver a lo automático: primero el lote que vence antes")
+    public Detalle lotesAutomaticos(@PathVariable Long id, @PathVariable Long itemId) {
+        return service.lotesAutomaticos(id, itemId);
     }
 
     // ------------------------------------------------------------------ nota de pedido

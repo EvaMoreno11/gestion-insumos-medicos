@@ -1,10 +1,17 @@
 package com.evamoreno.inventario.pedido;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import org.hibernate.annotations.BatchSize;
 
 import com.evamoreno.inventario.producto.Producto;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -52,6 +59,15 @@ public class PedidoItem {
     /** true = el precio lo escribió el usuario; no se recalcula al cambiar el porcentaje. */
     @Column(name = "precio_manual", nullable = false)
     private boolean precioManual;
+
+    /**
+     * Pendiente: de qué lotes sale, si se eligió a mano con "Cambiar lotes"; vacío = automático (primero el que
+     * vence antes, según su lugar en la fila). Ver {@link PlanDeLotes}.
+     */
+    @ElementCollection
+    @CollectionTable(name = "pedido_item_lote", joinColumns = @JoinColumn(name = "pedido_item_id"))
+    @BatchSize(size = 100) // al calcular la fila, carga los de varios ítems en una sola consulta
+    private List<LoteElegido> lotesElegidos = new ArrayList<>();
 
     protected PedidoItem() {
         // requerido por JPA
@@ -116,6 +132,19 @@ public class PedidoItem {
         this.marca = marca;
     }
 
+    /** Los lotes de los que sale, elegidos a mano (reemplaza la elección anterior). */
+    void elegirLotes(List<LoteElegido> lotes) {
+        lotesElegidos.clear();
+        lotesElegidos.addAll(lotes);
+    }
+
+    /** Vuelve a lo automático: primero el lote que vence antes. */
+    void olvidarLotes() {
+        if (!lotesElegidos.isEmpty()) {
+            lotesElegidos.clear();
+        }
+    }
+
     void fijarPrecio(BigDecimal precio, boolean manual) {
         this.precioUnitario = precio;
         this.precioManual = manual;
@@ -160,5 +189,10 @@ public class PedidoItem {
 
     public boolean isPrecioManual() {
         return precioManual;
+    }
+
+    /** Lotes elegidos a mano; vacío si es automático. */
+    public List<LoteElegido> getLotesElegidos() {
+        return Collections.unmodifiableList(lotesElegidos);
     }
 }

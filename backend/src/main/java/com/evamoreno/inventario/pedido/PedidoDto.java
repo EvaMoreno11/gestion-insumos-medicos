@@ -260,11 +260,10 @@ public final class PedidoDto {
     }
 
     /**
-     * @param disponible unidades que este pedido tiene aseguradas (null si no aplica)
-     * @param faltante   unidades que faltan comprar para completar este ítem (null si no aplica)
-     * @param lotes      despachado: de qué lotes salió; pendiente: de qué lotes saldrá (para alistar)
-     */
-    /**
+     * @param disponible    unidades que este pedido tiene aseguradas (null si no aplica)
+     * @param faltante      unidades que faltan comprar para completar este ítem (null si no aplica)
+     * @param lotes         despachado: de qué lotes salió; pendiente: de qué lotes saldrá (para alistar)
+     * @param lotesAMano    pendiente: true si sus lotes se eligieron a mano con "Cambiar lotes"
      * @param costoUnitario uso interno (nunca en la nota): en un borrador, el costo actual del producto; en un
      *                      despachado, el costo con el que salió de sus lotes (promedio si salió de varios); null si
      *                      se escribió a mano o no se sabe
@@ -272,7 +271,27 @@ public final class PedidoDto {
     public record ItemResponse(Long id, Long productoId, String codigo, String descripcion, String presentacion,
             String marca, int cantidad, BigDecimal precioUnitario, boolean precioManual, BigDecimal total,
             Disponibilidad disponibilidad, Integer disponible, Integer faltante, List<LoteEntregado> lotes,
-            BigDecimal costoUnitario) {
+            boolean lotesAMano, BigDecimal costoUnitario) {
+    }
+
+    /** De qué lotes sale un ítem pendiente, elegido a mano: deben sumar lo que le toca en la fila. */
+    public record LotesElegidosRequest(
+            @NotNull(message = "Indica de qué lotes sale")
+            @Size(min = 1, max = 50, message = "Indica de qué lotes sale")
+            List<@NotNull @Valid LoteAsignado> lotes) {
+    }
+
+    /**
+     * Entre qué lotes se puede elegir para un ítem pendiente.
+     *
+     * @param unidades lo que le toca en la fila: los lotes elegidos deben sumar esto
+     * @param lotes    lotes del producto sin vencer, primero el que vence antes
+     */
+    public record OpcionesDeLotes(int unidades, List<OpcionLote> lotes) {
+    }
+
+    /** @param hay unidades del lote que puede usar este ítem (no cuenta lo que otros pedidos eligieron a mano) */
+    public record OpcionLote(Long loteId, String numeroLote, LocalDate fechaVencimiento, int hay) {
     }
 
     /**
