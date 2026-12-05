@@ -79,9 +79,13 @@ export const clientes = {
     api<ClienteDetalle>(`/api/clientes/${id}`, { metodo: 'PUT', cuerpo: datos }),
 }
 
+export type HojaPendiente = 'alistar' | 'cotizacion'
+
 /** Direcciones de los documentos: en la PC, el PDF se abre directo en otra pestaña del navegador. */
 export const rutas = {
   nota: (id: number, formato: 'pdf' | 'xlsx') => `/api/pedidos/${id}/nota.${formato}`,
+  /** Hojas de un pedido pendiente: para alistar (por lote, sin precios) y la cotización para el cliente */
+  hoja: (id: number, hoja: HojaPendiente) => `/api/pedidos/${id}/${hoja}.pdf`,
   catalogo: (formato: 'pdf' | 'xlsx', clienteId?: number) =>
     `/api/exportar/catalogo.${formato}${clienteId === undefined ? '' : `?clienteId=${clienteId}`}`,
 }

@@ -327,6 +327,7 @@ export interface PedidoItem {
   disponibilidad: Disponibilidad | null
   disponible: number | null
   faltante: number | null
+  /** Despachado: de qué lotes salió. Pendiente: de qué lotes saldrá (lo que le toca en la fila, para alistar) */
   lotes: LoteEntregado[]
   /**
    * Uso interno (nunca en la nota): en un borrador, el costo actual del producto; en un despachado, el costo con el

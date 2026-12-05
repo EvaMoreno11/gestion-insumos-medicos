@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { useAvisos, type Avisos } from '../avisos-contexto'
 import { useMenuLateralAbierto } from '../hooks'
@@ -236,6 +236,19 @@ export function Pantalla({ titulo, volver, accion, pie, ancho = 'normal', marca 
   const ubicacion = useLocation()
   const [lateralAbierto, alternarLateral] = useMenuLateralAbierto()
   const [menu, setMenu] = useState<'cerrado' | 'abierto' | 'cerrando'>('cerrado')
+  // Alto de la barra fija de abajo: el contenido deja ese espacio libre para que lo último no quede tapado
+  const refPie = useRef<HTMLElement>(null)
+  const [altoPie, setAltoPie] = useState<number | null>(null)
+  const hayPie = Boolean(pie)
+  useEffect(() => {
+    const barra = refPie.current
+    if (!hayPie || !barra || typeof ResizeObserver === 'undefined') {
+      return
+    }
+    const observador = new ResizeObserver(() => setAltoPie(barra.getBoundingClientRect().height))
+    observador.observe(barra)
+    return () => observador.disconnect()
+  }, [hayPie])
   const contenedor = `mx-auto ${ANCHO_CONTENIDO[ancho]}`
   // En las secciones del menú no hay "atrás": en el celular se navega con ☰
   const esSeccion = SECCIONES.some((s) => s.a === ubicacion.pathname)
@@ -303,10 +316,16 @@ export function Pantalla({ titulo, volver, accion, pie, ancho = 'normal', marca 
         </div>
       </header>
 
-      <main className={`${contenedor} px-4 pt-4 lg:px-6 lg:pt-6 ${pie ? 'pb-48' : 'pb-10'}`}>{children}</main>
+      <main
+        className={`${contenedor} px-4 pt-4 lg:px-6 lg:pt-6 ${pie ? 'pb-48' : 'pb-10'}`}
+        style={pie && altoPie ? { paddingBottom: altoPie + 32 } : undefined}
+      >
+        {children}
+      </main>
 
       {pie && (
         <footer
+          ref={refPie}
           className={`fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_12px_rgba(0,0,0,0.06)] transition-[left] duration-200 ease-out motion-reduce:transition-none ${
             lateralAbierto ? 'lg:left-56' : 'lg:left-16'
           }`}
