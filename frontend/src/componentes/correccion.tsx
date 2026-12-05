@@ -3,16 +3,10 @@ import { mensajeDe } from '../api/http'
 import { pedidos, productos } from '../api/recursos'
 import type { CorreccionPedido, Pedido, PedidoItem, ProductoResumen } from '../api/tipos'
 import { diaLocal, dinero, fechaCorta, leerDecimal, leerEntero, mesAnio, unir, debajoDelCosto } from '../util/formato'
-import {
-  opcionesDeLote,
-  repartoEntregado,
-  revisarReparto,
-  todoDeUnLote,
-  type OpcionLote,
-  type Reparto,
-} from '../util/lotes'
+import { opcionesDeLote, repartoEntregado, revisarReparto, type OpcionLote, type Reparto } from '../util/lotes'
 import { Aviso, Boton, Campo, Etiqueta, Tarjeta } from './basicos'
 import { BuscadorProductos, TextoCosto } from './dominio'
+import { RepartoPorLote } from './lotes'
 
 interface Linea {
   cantidad: string
@@ -521,7 +515,6 @@ function RepartoDeLotes({
 }) {
   const { opciones, reparto } = linea
   const total = cantidad ?? 0
-  const suma = opciones && reparto ? revisarReparto(opciones, reparto).suma : 0
 
   return (
     <div className="mt-3 rounded-xl bg-slate-50 p-3">
@@ -538,60 +531,14 @@ function RepartoDeLotes({
       {opciones === null || reparto === null ? (
         <p className="mt-1 text-sm text-slate-500">Cargando lotes…</p>
       ) : (
-        <>
-          <ul className="divide-y divide-slate-200">
-            {opciones.map((o) => {
-              const nombre = o.numeroLote ?? 'sin número'
-              const valor = reparto[o.loteId] ?? ''
-              const excede = Number(valor || 0) > o.maximo
-              const alcanza = !o.vencido && total > 0 && o.maximo >= total
-              return (
-                <li key={o.loteId} className="flex items-center gap-2 py-2">
-                  <span className="min-w-0 flex-1 text-sm">
-                    <span className="block font-medium">Lote {nombre}</span>
-                    <span className={`block ${excede ? 'text-red-700' : 'text-slate-500'}`}>
-                      {unir(
-                        ' · ',
-                        o.fechaVencimiento ? `vence ${mesAnio(o.fechaVencimiento)}` : 'no vence',
-                        o.vencido ? 'vencido' : null,
-                        `hay ${o.maximo}`,
-                      )}
-                    </span>
-                  </span>
-                  {alcanza && (
-                    <Boton
-                      variante="texto"
-                      className="min-h-10 shrink-0 px-2 text-sm"
-                      onClick={() => onCambio({ reparto: todoDeUnLote(opciones, o.loteId, total) })}
-                    >
-                      Todo de este
-                    </Boton>
-                  )}
-                  <input
-                    inputMode="numeric"
-                    placeholder="0"
-                    aria-label={`Unidades de ${item.descripcion} del lote ${nombre}`}
-                    aria-invalid={excede || undefined}
-                    value={valor}
-                    onChange={(e) => onCambio({ reparto: { ...reparto, [o.loteId]: e.target.value.replace(/\D/g, '') } })}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className={`${campo} w-16 shrink-0 ${excede ? 'border-red-400' : ''}`}
-                  />
-                </li>
-              )
-            })}
-          </ul>
-          <p
-            className={`mt-1 text-sm font-medium ${suma === total ? 'text-emerald-800' : 'text-amber-900'}`}
-            role="status"
-          >
-            {suma === total
-              ? `Asignadas ${suma} de ${total} ✓`
-              : suma < total
-                ? `Faltan ${total - suma} por asignar`
-                : `Sobran ${suma - total}`}
-          </p>
-        </>
+        <RepartoPorLote
+          descripcion={item.descripcion}
+          total={total}
+          opciones={opciones}
+          reparto={reparto}
+          campo={campo}
+          onReparto={(nuevo) => onCambio({ reparto: nuevo })}
+        />
       )}
     </div>
   )

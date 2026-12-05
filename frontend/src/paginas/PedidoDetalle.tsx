@@ -15,6 +15,7 @@ import {
   SelectorCategoria,
   SelectorDocumento,
 } from '../componentes/dominio'
+import { CambiarLotes } from '../componentes/lotes'
 import { Pantalla } from '../componentes/Pantalla'
 import { useVisorPdf } from '../componentes/useVisorPdf'
 import { compartirODescargar } from '../util/archivos'
@@ -414,6 +415,8 @@ export default function PedidoDetalle() {
                   onCambiar={(cambio) => aplicar(() => pedidos.cambiarItem(pedido.id, item.id, cambio))}
                   onQuitar={() => aplicar(() => pedidos.quitarItem(pedido.id, item.id))}
                   onVincular={(productoId) => aplicar(() => pedidos.vincularProducto(pedido.id, item.id, productoId))}
+                  onElegirLotes={(lotes) => aplicar(() => pedidos.elegirLotes(pedido.id, item.id, lotes))}
+                  onLotesAutomaticos={() => aplicar(() => pedidos.lotesAutomaticos(pedido.id, item.id))}
                 />
               </li>
             ))}
@@ -544,6 +547,8 @@ function FilaItem({
   onCambiar,
   onQuitar,
   onVincular,
+  onElegirLotes,
+  onLotesAutomaticos,
 }: {
   /** Se acaba de agregar: lleva la etiqueta "Recién agregado" un momento */
   recien?: boolean
@@ -555,11 +560,15 @@ function FilaItem({
   onCambiar: (cambio: ItemCambio) => void
   onQuitar: () => void
   onVincular: (productoId: number) => void
+  /** Pendiente: elegir a mano de qué lotes sale; true si se guardó */
+  onElegirLotes: (lotes: { loteId: number; cantidad: number }[]) => Promise<boolean>
+  /** Pendiente: volver a lo automático (primero el que vence antes); true si se guardó */
+  onLotesAutomaticos: () => Promise<boolean>
 }) {
   const [cantidad, setCantidad] = useState(String(item.cantidad))
   const [precio, setPrecio] = useState(item.precioUnitario === null ? '' : item.precioUnitario.toFixed(2))
   const [eligiendo, setEligiendo] = useState(false)
-
+  const [cambiandoLotes, setCambiandoLotes] = useState(false)
 
   function confirmarCantidad() {
     const nueva = leerEntero(cantidad)
@@ -721,17 +730,42 @@ function FilaItem({
         </div>
       )}
 
-      {item.lotes.length > 0 && (
-        <ul className="ml-7 mt-2 flex flex-wrap gap-1.5">
-          {item.lotes.map((l, i) => (
-            <li key={i}>
-              <Etiqueta color="gris">
-                {l.cantidad} · lote {l.numeroLote ?? 's/n'}
-                {l.fechaVencimiento ? ` · vence ${mesAnio(l.fechaVencimiento)}` : ''}
-              </Etiqueta>
-            </li>
-          ))}
-        </ul>
+      {item.lotes.length > 0 && !cambiandoLotes && (
+        <div className="ml-7 mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <ul className="flex flex-wrap gap-1.5">
+            {item.lotes.map((l, i) => (
+              <li key={i}>
+                <Etiqueta color="gris">
+                  {l.cantidad} · lote {l.numeroLote ?? 's/n'}
+                  {l.fechaVencimiento ? ` · vence ${mesAnio(l.fechaVencimiento)}` : ''}
+                </Etiqueta>
+              </li>
+            ))}
+          </ul>
+          {item.lotesAMano && <span className="text-xs text-slate-500">elegido a mano</span>}
+          {/* En un pendiente se puede elegir de qué lotes sale, igual que al corregir un despachado */}
+          {editable && item.productoId !== null && (
+            <Boton
+              variante="texto"
+              className="-my-1 -mr-2 ml-auto min-h-10 px-2 text-sm"
+              disabled={ocupado}
+              onClick={() => setCambiandoLotes(true)}
+            >
+              Cambiar lotes
+            </Boton>
+          )}
+        </div>
+      )}
+      {cambiandoLotes && (
+        <CambiarLotes
+          pedidoId={pedidoId}
+          item={item}
+          ocupado={ocupado}
+          campo={campo}
+          onCerrar={() => setCambiandoLotes(false)}
+          onGuardar={(lotes) => void onElegirLotes(lotes).then((ok) => ok && setCambiandoLotes(false))}
+          onAutomatico={() => void onLotesAutomaticos().then((ok) => ok && setCambiandoLotes(false))}
+        />
       )}
     </div>
   )
