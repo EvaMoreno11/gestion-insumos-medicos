@@ -7,22 +7,38 @@ import java.util.List;
 /**
  * Contenido de una nota de pedido, listo para dibujarse en Excel o en PDF.
  * No incluye costo, porcentaje ni categoría del cliente: son datos internos.
+ * Con el mismo formato salen las hojas de un pedido pendiente: la cotización y la hoja para alistar.
  *
  * @param numero    número de la nota (0001-007323); null si el pedido aún es un borrador o es "Solo tabla"
  * @param clienteDocumento RUC o DNI del cliente (sirve para facturar); null si no lo tiene
  * @param contacto  persona y teléfono de contacto del local, ya unidos
  * @param soloTabla true: se dibuja solo la tabla con el total (sin negocio, cliente, fecha ni número);
  *                  en ese caso los datos del encabezado van vacíos
+ * @param hoja      qué documento es (nota, cotización o para alistar)
  */
 public record NotaPedido(String negocio, String negocioDireccion, String negocioTelefono, String numero,
         String cliente, String clienteDocumento, String local, String puntoLlegada, String contacto, LocalDate fecha,
         List<Fila> filas,
-        BigDecimal total, String nombreArchivo, boolean borrador, boolean soloTabla) {
+        BigDecimal total, String nombreArchivo, boolean borrador, boolean soloTabla, Hoja hoja) {
+
+    /** En la hoja para alistar, lo que va en la columna Lote de las unidades que todavía no hay. */
+    static final String FALTA = "FALTA";
+
+    /** Qué documento es: cambia el título y, en la hoja para alistar, quita los precios. */
+    public enum Hoja {
+        /** La nota de pedido de siempre (con número cuando se despacha). */
+        NOTA,
+        /** Para el cliente, antes de despachar: una fila por producto, con precios. */
+        COTIZACION,
+        /** Para alistar, antes de despachar: una fila por lote y lo que falta; sin precios. */
+        ALISTAR
+    }
 
     /** Documento sin encabezado: solo la tabla de productos con el total. */
-    static NotaPedido soloTabla(List<Fila> filas, BigDecimal total, String nombreArchivo, boolean borrador) {
+    static NotaPedido soloTabla(List<Fila> filas, BigDecimal total, String nombreArchivo, boolean borrador,
+            Hoja hoja) {
         return new NotaPedido(null, null, null, null, null, null, null, null, null, null, filas, total,
-                nombreArchivo, borrador, true);
+                nombreArchivo, borrador, true, hoja);
     }
 
     /**

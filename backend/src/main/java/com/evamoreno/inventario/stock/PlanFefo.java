@@ -3,6 +3,7 @@ package com.evamoreno.inventario.stock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.ToIntFunction;
 
 /**
  * Algoritmo FEFO (First Expired, First Out): decide de qué lotes sacar las unidades,
@@ -23,7 +24,8 @@ import java.util.Objects;
  * Pedido 10  → 10 de la caja (L2)           Pedido 102 → la caja (L2) + 2 sueltas (L1)
  * </pre>
  *
- * Lo usan las salidas, el despacho de pedidos y las correcciones de un pedido despachado.
+ * Lo usan las salidas, el despacho de pedidos, las correcciones de un pedido despachado y los lotes "para
+ * alistar" de los pedidos pendientes (con lo que queda de cada lote después de los pedidos que van antes).
  *
  * @param asignaciones cuántas unidades se toman de cada lote
  * @param faltante     unidades que no se pudieron cubrir (0 si alcanza)
@@ -38,6 +40,14 @@ public record PlanFefo(List<Asignacion> asignaciones, int faltante) {
      * @param cantidad         unidades pedidas (mayor que 0)
      */
     public static PlanFefo calcular(List<Lote> lotesEnOrdenFefo, int cantidad) {
+        return calcular(lotesEnOrdenFefo, Lote::getCantidadActual, cantidad);
+    }
+
+    /**
+     * Igual, pero con lo que queda de cada lote según {@code disponible} en vez de su cantidad actual (para
+     * repartir los lotes entre varios pedidos sin tocar el stock).
+     */
+    public static PlanFefo calcular(List<Lote> lotesEnOrdenFefo, ToIntFunction<Lote> disponible, int cantidad) {
         if (cantidad <= 0) {
             throw new IllegalArgumentException("La cantidad debe ser mayor que 0");
         }
@@ -52,10 +62,10 @@ public record PlanFefo(List<Asignacion> asignaciones, int faltante) {
                 fin++;
             }
             List<Lote> mismoVencimiento = new ArrayList<>(lotesEnOrdenFefo.subList(inicio, fin));
-            mismoVencimiento.removeIf(l -> l.getCantidadActual() <= 0);
+            mismoVencimiento.removeIf(l -> disponible.applyAsInt(l) <= 0);
             while (pendiente > 0 && !mismoVencimiento.isEmpty()) {
-                Lote lote = elegir(mismoVencimiento, pendiente);
-                int tomar = Math.min(pendiente, lote.getCantidadActual());
+                Lote lote = elegir(mismoVencimiento, disponible, pendiente);
+                int tomar = Math.min(pendiente, disponible.applyAsInt(lote));
                 asignaciones.add(new Asignacion(lote, tomar));
                 pendiente -= tomar;
                 mismoVencimiento.remove(lote);
@@ -69,15 +79,16 @@ public record PlanFefo(List<Asignacion> asignaciones, int faltante) {
      * Entre lotes del mismo vencimiento: el más chico que alcanza solo; si ninguno alcanza, el más grande.
      * Si empatan, el primero de la lista (el que se registró antes).
      */
-    private static Lote elegir(List<Lote> mismoVencimiento, int pendiente) {
+    private static Lote elegir(List<Lote> mismoVencimiento, ToIntFunction<Lote> disponible, int pendiente) {
         Lote masChicoQueAlcanza = null;
         Lote masGrande = null;
         for (Lote lote : mismoVencimiento) {
-            int hay = lote.getCantidadActual();
-            if (hay >= pendiente && (masChicoQueAlcanza == null || hay < masChicoQueAlcanza.getCantidadActual())) {
+            int hay = disponible.applyAsInt(lote);
+            if (hay >= pendiente
+                    && (masChicoQueAlcanza == null || hay < disponible.applyAsInt(masChicoQueAlcanza))) {
                 masChicoQueAlcanza = lote;
             }
-            if (masGrande == null || hay > masGrande.getCantidadActual()) {
+            if (masGrande == null || hay > disponible.applyAsInt(masGrande)) {
                 masGrande = lote;
             }
         }

@@ -3,6 +3,7 @@ package com.evamoreno.inventario.stock;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -42,6 +43,28 @@ public class StockService {
 
     public int disponible(Long productoId) {
         return disponiblePorProducto(List.of(productoId)).getOrDefault(productoId, 0);
+    }
+
+    /** Lotes que se pueden despachar (con unidades y sin vencer) de cada producto, en orden FEFO. */
+    public Map<Long, List<Lote>> lotesDespachables(Collection<Long> productoIds) {
+        if (productoIds.isEmpty()) {
+            return Map.of();
+        }
+        return lotes.disponiblesParaSalida(productoIds, hoy()).stream().collect(
+                Collectors.groupingBy(l -> l.getProducto().getId(), LinkedHashMap::new, Collectors.toList()));
+    }
+
+    /**
+     * Igual, pero BLOQUEADOS hasta que termine la transacción (al despachar): así dos despachos al mismo tiempo no
+     * usan las mismas unidades. Se bloquean siempre en el mismo orden de productos para no trabarse entre sí.
+     */
+    @Transactional
+    public Map<Long, List<Lote>> lotesDespachablesBloqueados(Collection<Long> productoIds) {
+        Map<Long, List<Lote>> porProducto = new LinkedHashMap<>();
+        for (Long productoId : productoIds.stream().distinct().sorted().toList()) {
+            porProducto.put(productoId, lotes.disponiblesParaSalidaBloqueados(productoId, hoy()));
+        }
+        return porProducto;
     }
 
     /** Lotes con unidades (vencidos incluidos), en orden FEFO. */

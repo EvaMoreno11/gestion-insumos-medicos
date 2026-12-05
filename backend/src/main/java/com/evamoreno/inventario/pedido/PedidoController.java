@@ -240,6 +240,25 @@ public class PedidoController {
         return archivo(NotaPedidoExcel.generar(nota), XLSX, nota.nombreArchivo() + ".xlsx");
     }
 
+    @GetMapping("/{id}/cotizacion.pdf")
+    @Operation(summary = "Descargar la cotización de un pedido pendiente en PDF",
+            description = "Para el cliente: una fila por producto con la cantidad pedida y su precio. Lleva el lote "
+                    + "que vence antes de los que tiene separados; si no hay, el último lote que se compró "
+                    + "(si no está vencido).")
+    public ResponseEntity<byte[]> cotizacionPdf(@PathVariable Long id) {
+        NotaPedido nota = service.cotizacion(id);
+        return archivo(NotaPedidoPdf.generar(nota), MediaType.APPLICATION_PDF, nota.nombreArchivo() + ".pdf");
+    }
+
+    @GetMapping("/{id}/alistar.pdf")
+    @Operation(summary = "Descargar la hoja para alistar un pedido pendiente en PDF",
+            description = "Para sacar la mercadería antes de despachar: una fila por lote (los mismos que saldrán "
+                    + "al despachar) y una fila \"FALTA\" con lo que todavía no hay. Sin precios.")
+    public ResponseEntity<byte[]> alistarPdf(@PathVariable Long id) {
+        NotaPedido nota = service.alistar(id);
+        return archivo(NotaPedidoPdf.generar(nota), MediaType.APPLICATION_PDF, nota.nombreArchivo() + ".pdf");
+    }
+
     /** El PDF se abre en el navegador (para verlo e imprimirlo); el Excel se descarga. */
     private static ResponseEntity<byte[]> archivo(byte[] contenido, MediaType tipo, String nombre) {
         ContentDisposition.Builder disposicion = MediaType.APPLICATION_PDF.equals(tipo)

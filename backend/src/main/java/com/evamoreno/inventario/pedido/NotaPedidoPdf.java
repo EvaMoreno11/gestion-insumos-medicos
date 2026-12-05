@@ -23,6 +23,7 @@ import org.openpdf.text.pdf.PdfWriter;
 /**
  * Dibuja la nota de pedido en PDF (A4) con OpenPDF, con el mismo diseño que la versión en Excel.
  * Si es "Solo tabla", dibuja únicamente la tabla de productos con el total.
+ * Con el mismo diseño dibuja la cotización y la hoja para alistar (esta, sin precios ni total).
  */
 final class NotaPedidoPdf {
 
@@ -38,6 +39,8 @@ final class NotaPedidoPdf {
     private static final float[] ANCHOS = { 22f, 146f, 68f, 68f, 70f, 44f, 34f, 46f, 58f };
     private static final String[] TITULOS = { "N°", "DESCRIPCIÓN", "PRESENTACIÓN", "LABORATORIO", "LOTE", "F.V.",
             "CANT.", "PRECIO\n(inc. IGV)", "TOTAL\n(inc. IGV)" };
+    // Para alistar: las mismas columnas sin Precio ni Total (el mismo ancho total)
+    private static final float[] ANCHOS_ALISTAR = { 22f, 190f, 84f, 84f, 84f, 52f, 40f };
     private static final float ALTO_FILA = 26f;
 
     private static final Font NEGOCIO = fuente(15, Font.BOLD, AZUL);
@@ -48,6 +51,7 @@ final class NotaPedidoPdf {
     private static final Font NORMAL = fuente(10, Font.NORMAL, Color.BLACK);
     private static final Font TITULO_TABLA = fuente(7, Font.BOLD, Color.WHITE);
     private static final Font CELDA = fuente(9, Font.NORMAL, Color.BLACK);
+    private static final Font CELDA_NEGRITA = fuente(9, Font.BOLD, Color.BLACK);
     private static final Font TOTAL = fuente(12, Font.BOLD, Color.BLACK);
 
     private NotaPedidoPdf() {
@@ -86,11 +90,13 @@ final class NotaPedidoPdf {
 
         PdfPTable numero = new PdfPTable(1);
         numero.setWidthPercentage(100);
-        PdfPCell titulo = celda("NOTA DE PEDIDO", TITULO_NOTA, Element.ALIGN_CENTER);
+        PdfPCell titulo = celda(titulo(nota.hoja()), TITULO_NOTA, Element.ALIGN_CENTER);
         titulo.setBackgroundColor(AZUL);
         numero.addCell(titulo);
-        numero.addCell(celda(nota.esBorrador() ? "BORRADOR" : "N° " + nota.numero(), NUMERO_NOTA,
-                Element.ALIGN_CENTER));
+        if (nota.hoja() == NotaPedido.Hoja.NOTA) { // la cotización y la hoja para alistar no tienen número
+            numero.addCell(celda(nota.esBorrador() ? "BORRADOR" : "N° " + nota.numero(), NUMERO_NOTA,
+                    Element.ALIGN_CENTER));
+        }
         PdfPCell derecha = sinBorde();
         derecha.addElement(numero);
         tabla.addCell(derecha);
@@ -120,13 +126,22 @@ final class NotaPedidoPdf {
         return tabla;
     }
 
+    private static String titulo(NotaPedido.Hoja hoja) {
+        return switch (hoja) {
+            case NOTA -> "NOTA DE PEDIDO";
+            case COTIZACION -> "COTIZACIÓN";
+            case ALISTAR -> "PARA ALISTAR";
+        };
+    }
+
     private static PdfPTable tabla(NotaPedido nota) {
-        PdfPTable tabla = new PdfPTable(ANCHOS);
+        boolean conPrecios = nota.hoja() != NotaPedido.Hoja.ALISTAR;
+        PdfPTable tabla = new PdfPTable(conPrecios ? ANCHOS : ANCHOS_ALISTAR);
         tabla.setWidthPercentage(100);
         tabla.setHeaderRows(1); // los títulos se repiten en cada página
 
-        for (String titulo : TITULOS) {
-            PdfPCell celda = celda(titulo, TITULO_TABLA, Element.ALIGN_CENTER);
+        for (int i = 0; i < (conPrecios ? TITULOS.length : ANCHOS_ALISTAR.length); i++) {
+            PdfPCell celda = celda(TITULOS[i], TITULO_TABLA, Element.ALIGN_CENTER);
             celda.setBackgroundColor(AZUL);
             tabla.addCell(celda);
         }
@@ -135,11 +150,17 @@ final class NotaPedidoPdf {
             tabla.addCell(celda(f.descripcion(), CELDA, Element.ALIGN_LEFT));
             tabla.addCell(celda(f.presentacion(), CELDA, Element.ALIGN_LEFT));
             tabla.addCell(celda(f.laboratorio(), CELDA, Element.ALIGN_LEFT));
-            tabla.addCell(celda(f.lote(), CELDA, Element.ALIGN_CENTER));
+            tabla.addCell(celda(f.lote(), NotaPedido.FALTA.equals(f.lote()) ? CELDA_NEGRITA : CELDA,
+                    Element.ALIGN_CENTER));
             tabla.addCell(celda(f.vencimiento(), CELDA, Element.ALIGN_CENTER));
             tabla.addCell(celda(String.valueOf(f.cantidad()), CELDA, Element.ALIGN_CENTER));
-            tabla.addCell(celda(dinero(f.precio()), CELDA, Element.ALIGN_RIGHT));
-            tabla.addCell(celda(dinero(f.total()), CELDA, Element.ALIGN_RIGHT));
+            if (conPrecios) {
+                tabla.addCell(celda(dinero(f.precio()), CELDA, Element.ALIGN_RIGHT));
+                tabla.addCell(celda(dinero(f.total()), CELDA, Element.ALIGN_RIGHT));
+            }
+        }
+        if (!conPrecios) {
+            return tabla; // para alistar: sin total
         }
 
         PdfPCell vacio = sinBorde();
