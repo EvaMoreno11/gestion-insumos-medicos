@@ -33,7 +33,7 @@ export default async function prueba(navegador) {
   await entrar(p)
   ok(`en el celular emulado, pointer coarse = ${await p.evaluate(() => matchMedia('(pointer: coarse)').matches)}`)
 
-  // Datos: un producto con dos entradas y un pedido
+  // Datos: un producto con dos entradas y un pedido despachado (el PDF y el Excel son de la nota)
   const categoriaId = (await api('/api/categorias'))[0].id
   const producto = await api('/api/productos', 'POST', {
     nombre: `ALCOHOL ETÍLICO 70° E2E${s} X 1 L`, marca: 'MARCA E2E', categoriaId, presentacion: 'Frasco', unidadMedida: 'Frasco', costo: 8.5,
@@ -43,11 +43,12 @@ export default async function prueba(navegador) {
   const cliente = await api('/api/clientes', 'POST', { nombre: `Botica Visor E2E ${s}`, porcentaje: 15, locales: [{ nombre: 'Principal', direccion: 'Av. Prueba 1' }] })
   const pedido = await api('/api/pedidos', 'POST', { clienteId: cliente.id })
   await api(`/api/pedidos/${pedido.id}/items`, 'POST', { productoId: producto.id, cantidad: 5 })
+  const nota = await api(`/api/pedidos/${pedido.id}/despachar`, 'POST', {})
 
   // ---------------------------------------------------------------- vista previa en el celular
   await p.goto(`${BASE}/pedidos/${pedido.id}`)
   await p.getByRole('button', { name: 'PDF', exact: true }).click()
-  const visor = p.getByRole('dialog', { name: 'Pedido en borrador' })
+  const visor = p.getByRole('dialog', { name: `Nota ${nota.numero}` })
   await visor.waitFor()
   const lienzo = visor.locator('canvas').first()
   await lienzo.waitFor()

@@ -39,6 +39,15 @@ public interface LoteRepository extends JpaRepository<Lote, Long> {
             """)
     List<Lote> conStock(Long productoId);
 
+    /** Lotes que se pueden despachar de varios productos, en orden FEFO (sin bloquear: para mostrarlos). */
+    @Query("""
+            select l from Lote l
+            where l.producto.id in :productoIds and l.cantidadActual > 0
+              and (l.fechaVencimiento is null or l.fechaVencimiento >= :hoy)
+            order by l.fechaVencimiento asc nulls last, l.fechaIngreso, l.id
+            """)
+    List<Lote> disponiblesParaSalida(Collection<Long> productoIds, LocalDate hoy);
+
     /**
      * Lotes que se pueden despachar, en orden FEFO, BLOQUEADOS hasta que termine la transacción
      * (SELECT ... FOR UPDATE). Así dos salidas simultáneas no pueden usar las mismas unidades.

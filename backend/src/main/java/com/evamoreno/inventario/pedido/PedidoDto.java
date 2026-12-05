@@ -255,14 +255,14 @@ public final class PedidoDto {
         DESPACHADO
     }
 
-    /** Lote del que salió (parte de) un ítem al despachar. */
+    /** Lote del que salió (o, en un pedido pendiente, del que saldrá) parte de un ítem. */
     public record LoteEntregado(Long loteId, String numeroLote, LocalDate fechaVencimiento, int cantidad) {
     }
 
     /**
      * @param disponible unidades que este pedido tiene aseguradas (null si no aplica)
      * @param faltante   unidades que faltan comprar para completar este ítem (null si no aplica)
-     * @param lotes      lotes entregados; solo en pedidos despachados
+     * @param lotes      despachado: de qué lotes salió; pendiente: de qué lotes saldrá (para alistar)
      */
     /**
      * @param costoUnitario uso interno (nunca en la nota): en un borrador, el costo actual del producto; en un

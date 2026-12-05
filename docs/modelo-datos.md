@@ -220,18 +220,23 @@ stateDiagram-v2
 - **Prioridad por orden de llegada.** El stock disponible se reparte entre los borradores del más antiguo al más nuevo (`RepartoDeStock`). Con 10 unidades, si el primer pedido pide 8 y el segundo 6, el primero está completo y al segundo le faltan 4. Es un cálculo, no una reserva física: el stock real solo baja al despachar.
 - **El inventario muestra lo separado.** Cada producto informa `stockDisponible`, `stockSeparado` (lo que esperan los borradores) y `stockLibre`. El inventario conoce ese dato mediante la interfaz `StockComprometido`, que implementa el módulo de pedidos: así `producto` no depende de `pedido`.
 - **Ítems a mano.** Un ítem sin `producto_id` es algo que aún no está en el catálogo: aparece en la nota y en "Por comprar", pero no mueve stock.
-- **Despachar es todo o nada.** Exige ítems y precios. En una sola transacción toma el número de nota (bloqueando la fila de numeración), genera las salidas por FEFO vinculadas a cada ítem y marca el pedido como despachado. Si algo falla, no cambia nada.
+- **Despachar es todo o nada.** Exige ítems y precios. En una sola transacción toma el número de nota (bloqueando la fila de numeración), genera las salidas de los lotes que el pedido mostraba (ver abajo), vinculadas a cada ítem, y marca el pedido como despachado. Si algo falla, no cambia nada.
 - **Entrega parcial.** Si faltan unidades, solo se despacha cuando se confirma (`entregarLoDisponible`). Lo que falta de cada ítem pasa a un pedido nuevo, el **saldo**, en la misma transacción: mismo cliente, local, porcentaje, observaciones, documento y precios (también los escritos a mano). El pedido despachado queda solo con lo entregado, así que su nota y su total son exactamente lo que recibe el cliente. Si no hay nada que entregar, no se despacha.
 - **El saldo conserva la prioridad.** `origen_id` apunta al pedido original (todos los saldos de un pedido apuntan al mismo), y el stock se reparte ordenando por `coalesce(origen_id, id)`: el saldo recibe la mercadería antes que los pedidos que llegaron después del original.
 - **Entrega por partes, solo para uso interno.** El detalle del pedido trae el `grupo` (original y saldos) con lo pedido, lo entregado, lo pendiente y lo anulado. Nada de eso sale en la nota.
 - **Solo tabla.** Un pedido `SOLO_TABLA` se entrega con un documento que tiene únicamente la tabla de productos y el total: sin nombre del negocio, cliente, fecha ni número. Se elige al crear el pedido y se puede cambiar mientras sea borrador. Descuenta el inventario como cualquier pedido, no consume la numeración de las notas y en el kárdex queda como "Pedido N (solo tabla)".
 - **Ítem a mano → producto.** `PUT /items/{itemId}/producto` convierte un ítem escrito a mano en un producto del catálogo. La línea toma el nombre, la presentación y la marca del producto; conserva la cantidad y el precio (si no tenía precio, se calcula).
-- **Los lotes se eligen al despachar**, no al tomar el pedido: así no importa que entre tanto hayan llegado lotes nuevos.
+- **Los lotes no se guardan en el pedido pendiente: se calculan.** Cada ítem muestra de qué lotes saldría según su lugar en la fila (`PlanDeLotes`: FEFO con lo que dejan los pedidos de antes, como `RepartoDeStock` pero lote por lote), así que si llegan lotes nuevos el cálculo cambia solo. Al despachar se calcula igual con los lotes bloqueados y salen exactamente esos, aunque el pedido se despache fuera de turno: no se lleva los lotes que la fila le daba a otro.
 - **Un pedido despachado no se modifica.** Solo los borradores se editan o se anulan.
 
 ### Nota de pedido
 
 `GET /api/pedidos/{id}/nota.pdf` y `/nota.xlsx` generan el mismo documento (`NotaPedido`) en dos formatos. Cuando un ítem salió de varios lotes hay **una fila por lote**. No incluye costo, porcentaje ni categoría del cliente. Los datos del encabezado (nombre, dirección y teléfono del negocio) se guardan en la tabla `negocio` y se editan por API: no están en el código.
+
+Un pedido pendiente no tiene nota, sino dos PDF con el mismo diseño:
+
+- `GET /api/pedidos/{id}/alistar.pdf`, **Para alistar** (uso interno): una fila por lote que le toca (los mismos que saldrán al despachar), una fila con **FALTA** en la columna Lote por lo que todavía no hay, y los ítems a mano con su cantidad y sin lote. No lleva precios ni total, y siempre lleva el encabezado.
+- `GET /api/pedidos/{id}/cotizacion.pdf`, **Cotización** (para el cliente): una fila por producto, con la cantidad pedida aunque falte una parte, su precio y el total. El lote es el que vence antes de los que tiene separados; si no tiene unidades, el último lote que se compró (`ultimoComprado`), salvo que esté vencido. Va en blanco si el producto nunca tuvo lote o es un ítem a mano. Si el pedido es "Solo tabla", la cotización también va sin encabezado.
 
 ## Corregir un pedido despachado
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { mensajeDe } from '../api/http'
 import { categoriasPrecio, pedidos, rutas } from '../api/recursos'
-import type { ItemCambio } from '../api/recursos'
+import type { HojaPendiente, ItemCambio } from '../api/recursos'
 import type { CategoriaPrecio, DocumentoPedido, GrupoPedido, Pedido, PedidoItem } from '../api/tipos'
 import { Aviso, Boton, Campo, Cargando, Etiqueta, Tarjeta } from '../componentes/basicos'
 import { TarjetaCobro } from '../componentes/cobro'
@@ -91,6 +91,7 @@ export default function PedidoDetalle() {
     }
   }
 
+  /** La nota de un pedido despachado (PDF o Excel) */
   async function nota(formato: 'pdf' | 'xlsx') {
     if (!pedido) {
       return
@@ -98,23 +99,33 @@ export default function PedidoDetalle() {
     setOcupado(true)
     setError(null)
     try {
-      const nombre =
-        pedido.documento === 'SOLO_TABLA'
-          ? `pedido-${pedido.id}`
-          : pedido.numero
-            ? `nota-pedido-${pedido.numero}`
-            : `pedido-borrador-${pedido.id}`
+      const nombre = pedido.documento === 'SOLO_TABLA' ? `pedido-${pedido.id}` : `nota-pedido-${pedido.numero}`
       if (formato === 'pdf') {
-        const titulo =
-          pedido.documento === 'SOLO_TABLA'
-            ? 'Pedido (solo tabla)'
-            : pedido.numero
-              ? `Nota ${pedido.numero}`
-              : 'Pedido en borrador'
+        const titulo = pedido.documento === 'SOLO_TABLA' ? 'Pedido (solo tabla)' : `Nota ${pedido.numero}`
         await visorPdf.abrir(rutas.nota(pedido.id, 'pdf'), `${nombre}.pdf`, titulo)
       } else {
         await compartirODescargar(await pedidos.nota(pedido.id, 'xlsx'), `${nombre}.xlsx`)
       }
+    } catch (e) {
+      setError(mensajeDe(e))
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  /** Las hojas de un pedido pendiente: para alistar (uso interno) y la cotización para el cliente */
+  async function hojaPendiente(hoja: HojaPendiente) {
+    if (!pedido) {
+      return
+    }
+    setOcupado(true)
+    setError(null)
+    try {
+      await visorPdf.abrir(
+        rutas.hoja(pedido.id, hoja),
+        `${hoja}-pedido-${pedido.id}.pdf`,
+        hoja === 'alistar' ? 'Para alistar' : 'Cotización',
+      )
     } catch (e) {
       setError(mensajeDe(e))
     } finally {
@@ -184,6 +195,7 @@ export default function PedidoDetalle() {
           ocupado={ocupado}
           aplicar={aplicar}
           nota={nota}
+          hoja={hojaPendiente}
           onDespachar={despachar}
           onCorregir={() => setCorrigiendo(true)}
         />
@@ -431,6 +443,7 @@ function Pie({
   ocupado,
   aplicar,
   nota,
+  hoja,
   onDespachar,
   onCorregir,
 }: {
@@ -438,6 +451,7 @@ function Pie({
   ocupado: boolean
   aplicar: (accion: () => Promise<Pedido>) => Promise<boolean>
   nota: (formato: 'pdf' | 'xlsx') => void
+  hoja: (hoja: HojaPendiente) => void
   onDespachar: () => void
   onCorregir: () => void
 }) {
@@ -466,9 +480,10 @@ function Pie({
         </div>
       </div>
 
-      {pedido.estado !== 'ANULADO' && (
-        <div className="mt-3 flex gap-2">
-          {borrador && (
+      {borrador && (
+        // En el celular, dos filas; en la PC hay espacio para todo en una (así la barra no tapa el buscador)
+        <div className="mt-3 flex flex-col gap-2 lg:flex-row">
+          <div className="flex gap-2 lg:flex-1">
             <Boton
               className="flex-1"
               disabled={ocupado || !(pedido.listoParaDespachar || pedido.puedeEntregarParcial)}
@@ -476,19 +491,6 @@ function Pie({
             >
               {pedido.listoParaDespachar || !pedido.puedeEntregarParcial ? 'Despachar' : 'Despachar lo que hay'}
             </Boton>
-          )}
-          <Boton variante="secundario" className={borrador ? '' : 'flex-1'} disabled={ocupado} onClick={() => nota('pdf')}>
-            PDF
-          </Boton>
-          <Boton variante="secundario" className={borrador ? '' : 'flex-1'} disabled={ocupado} onClick={() => nota('xlsx')}>
-            Excel
-          </Boton>
-          {pedido.estado === 'DESPACHADO' && (
-            <Boton variante="secundario" className="flex-1" disabled={ocupado} onClick={onCorregir}>
-              Corregir
-            </Boton>
-          )}
-          {borrador && (
             <Boton
               variante="peligro"
               disabled={ocupado}
@@ -501,7 +503,29 @@ function Pie({
             >
               Anular
             </Boton>
-          )}
+          </div>
+          {/* Antes de despachar: la hoja para sacar la mercadería (por lote) y la cotización para el cliente */}
+          <div className="flex gap-2 lg:flex-1">
+            <Boton variante="secundario" className="flex-1" disabled={ocupado} onClick={() => hoja('alistar')}>
+              Alistar
+            </Boton>
+            <Boton variante="secundario" className="flex-1" disabled={ocupado} onClick={() => hoja('cotizacion')}>
+              Cotización
+            </Boton>
+          </div>
+        </div>
+      )}
+      {pedido.estado === 'DESPACHADO' && (
+        <div className="mt-3 flex gap-2">
+          <Boton variante="secundario" className="flex-1" disabled={ocupado} onClick={() => nota('pdf')}>
+            PDF
+          </Boton>
+          <Boton variante="secundario" className="flex-1" disabled={ocupado} onClick={() => nota('xlsx')}>
+            Excel
+          </Boton>
+          <Boton variante="secundario" className="flex-1" disabled={ocupado} onClick={onCorregir}>
+            Corregir
+          </Boton>
         </div>
       )}
     </div>

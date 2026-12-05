@@ -50,7 +50,7 @@ export default async function prueba(navegador) {
   await p.goto(`${BASE}/pedidos/${pedido.id}`)
   p.once('dialog', (d) => d.accept()) // "¿Despachar el pedido?"
   await p.getByRole('button', { name: 'Despachar', exact: true }).click()
-  await p.getByText(/lote 20260318QX/).first().waitFor()
+  await p.getByRole('button', { name: 'Corregir' }).waitFor() // ya despachado (el pendiente también muestra el lote)
   const despachado = await api(`/api/pedidos/${pedido.id}`)
   const lotesSalieron = despachado.items[0].lotes.map((l) => `${l.numeroLote} × ${l.cantidad}`)
   if (lotesSalieron.join() !== '20260318QX × 100') throw new Error('debería salir la caja entera: ' + lotesSalieron)
