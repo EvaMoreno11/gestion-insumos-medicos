@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { mensajeDe } from '../api/http'
 import { categoriasPrecio, pedidos, rutas } from '../api/recursos'
 import type { ItemCambio } from '../api/recursos'
@@ -29,6 +29,8 @@ export default function PedidoDetalle() {
   const [ocupado, setOcupado] = useState(false)
   const [panel, setPanel] = useState<'categoria' | 'manual' | 'documento' | null>(null)
   const [confirmarParcial, setConfirmarParcial] = useState(false)
+  const [confirmarUnir, setConfirmarUnir] = useState(false)
+  const navegar = useNavigate()
   const [corrigiendo, setCorrigiendo] = useState(false)
   const [recien, setRecien] = useState<number | null>(null)
   const visorPdf = useVisorPdf()
@@ -202,19 +204,60 @@ export default function PedidoDetalle() {
               {pedido.origenNumero ? `la nota ${pedido.origenNumero}` : 'un pedido anterior'}
             </Link>
             . Conserva su lugar en la fila para recibir el stock que llegue.
+            {borrador && hayAlgoQueEntregar(pedido) && (
+              <Boton variante="contorno" ancho className="mt-3" disabled={ocupado} onClick={() => setConfirmarUnir(true)}>
+                Unir lo que hay a {pedido.origenNumero ? `la nota ${pedido.origenNumero}` : 'su pedido'}
+              </Boton>
+            )}
           </Aviso>
         )}
         {pedido.cobro && <TarjetaCobro pedido={pedido} cobro={pedido.cobro} ocupado={ocupado} aplicar={aplicar} />}
         {pedido.correcciones.length > 0 && <HistorialCorrecciones correcciones={pedido.correcciones} />}
         {pedido.grupo && <EntregaPorPartes grupo={pedido.grupo} actual={pedido.id} />}
         {confirmarParcial && (
-          <ConfirmarEntregaParcial
+          <ConfirmarAhoraYPendiente
             pedido={pedido}
+            titulo="Este pedido tiene faltantes"
+            ahora="Se entrega ahora"
+            pendiente="Queda pendiente"
+            texto={`Lo pendiente pasa a un pedido nuevo (saldo) para el mismo cliente y local, con los mismos precios y su lugar en la fila. ${
+              pedido.documento === 'SOLO_TABLA' ? 'La tabla' : 'La nota'
+            } que recibe el cliente solo lleva lo que se entrega.`}
+            boton="Despachar lo que hay"
+            botonOcupado="Despachando…"
             ocupado={ocupado}
             onCancelar={() => setConfirmarParcial(false)}
             onConfirmar={async () => {
               await aplicar(() => pedidos.despachar(pedido.id, true))
               setConfirmarParcial(false)
+            }}
+          />
+        )}
+        {confirmarUnir && (
+          <ConfirmarAhoraYPendiente
+            pedido={pedido}
+            titulo={pedido.origenNumero ? `Unir a la nota ${pedido.origenNumero}` : 'Unir a su pedido'}
+            ahora={pedido.origenNumero ? 'Pasa a la nota' : 'Pasa a su pedido'}
+            pendiente="Sigue en el saldo"
+            boton="Unir"
+            botonOcupado="Uniendo…"
+            ocupado={ocupado}
+            onCancelar={() => setConfirmarUnir(false)}
+            onConfirmar={async () => {
+              setOcupado(true)
+              setError(null)
+              try {
+                const nota = await pedidos.unirSaldo(pedido.id)
+                setConfirmarUnir(false)
+                setPedido(nota)
+                // A la nota: si pasó todo, el saldo ya no existe
+                navegar(`/pedidos/${nota.id}`, { replace: true })
+              } catch (e) {
+                setError(mensajeDe(e))
+                setConfirmarUnir(false)
+              } finally {
+                setOcupado(false)
+              }
             }}
           />
         )}
@@ -857,17 +900,34 @@ function EntregaPorPartes({ grupo, actual }: { grupo: GrupoPedido; actual: numbe
   )
 }
 
+/** Hay algo para entregar ya: un ítem a mano o unidades aseguradas de algún producto. */
+function hayAlgoQueEntregar(pedido: Pedido): boolean {
+  return pedido.items.some((i) => i.productoId === null || (i.disponible ?? 0) > 0)
+}
+
 /**
- * Antes de despachar un pedido con faltantes: muestra qué sale ahora y qué queda pendiente (con montos).
- * Lo pendiente pasa a un pedido nuevo (saldo).
+ * Antes de entregar lo que hay de un pedido con faltantes (despachar lo que hay, o unir un saldo a su nota):
+ * muestra qué sale ahora y qué queda pendiente, con montos.
  */
-function ConfirmarEntregaParcial({
+function ConfirmarAhoraYPendiente({
   pedido,
+  titulo,
+  ahora: tituloAhora,
+  pendiente: tituloPendiente,
+  texto,
+  boton,
+  botonOcupado,
   ocupado,
   onCancelar,
   onConfirmar,
 }: {
   pedido: Pedido
+  titulo: string
+  ahora: string
+  pendiente: string
+  texto?: string
+  boton: string
+  botonOcupado: string
   ocupado: boolean
   onCancelar: () => void
   onConfirmar: () => void
@@ -907,41 +967,39 @@ function ConfirmarEntregaParcial({
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="titulo-entrega-parcial"
+      aria-labelledby="titulo-ahora-y-pendiente"
     >
       <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-2xl">
-        <h2 id="titulo-entrega-parcial" className="text-lg font-bold">
-          Este pedido tiene faltantes
+        <h2 id="titulo-ahora-y-pendiente" className="text-lg font-bold">
+          {titulo}
         </h2>
 
         <section className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
           <h3 className="flex justify-between gap-3 font-semibold text-emerald-900">
-            <span>Se entrega ahora</span>
+            <span>{tituloAhora}</span>
             <span>{dinero(suma(ahora))}</span>
           </h3>
           {lista(ahora, true)}
         </section>
 
-        <section className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
-          <h3 className="flex justify-between gap-3 font-semibold text-amber-900">
-            <span>Queda pendiente</span>
-            <span>{dinero(suma(pendiente))}</span>
-          </h3>
-          {lista(pendiente, false)}
-        </section>
+        {pendiente.length > 0 && (
+          <section className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <h3 className="flex justify-between gap-3 font-semibold text-amber-900">
+              <span>{tituloPendiente}</span>
+              <span>{dinero(suma(pendiente))}</span>
+            </h3>
+            {lista(pendiente, false)}
+          </section>
+        )}
 
-        <p className="mt-3 text-sm text-slate-600">
-          Lo pendiente pasa a un pedido nuevo (saldo) para el mismo cliente y local, con los mismos precios y su lugar
-          en la fila. {pedido.documento === 'SOLO_TABLA' ? 'La tabla' : 'La nota'} que recibe el cliente solo lleva lo
-          que se entrega.
-        </p>
+        {texto && <p className="mt-3 text-sm text-slate-600">{texto}</p>}
 
         <div className="mt-4 flex gap-2">
           <Boton variante="secundario" className="flex-1" disabled={ocupado} onClick={onCancelar} autoFocus>
             Cancelar
           </Boton>
           <Boton className="flex-1" disabled={ocupado} onClick={onConfirmar}>
-            {ocupado ? 'Despachando…' : 'Despachar lo que hay'}
+            {ocupado ? botonOcupado : boton}
           </Boton>
         </div>
       </div>

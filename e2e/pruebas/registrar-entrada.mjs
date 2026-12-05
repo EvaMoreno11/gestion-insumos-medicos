@@ -72,6 +72,8 @@ export default async function prueba(navegador) {
   await dividir.tap()
   const idCampo = await costo.getAttribute('id')
   igual(await p.evaluate(() => document.activeElement?.id), idCampo, 'el foco sigue en el costo después de tocar ÷')
+  // La app deja el cursor después del ÷ en el siguiente cuadro: se espera, porque una persona no escribe tan rápido
+  await p.evaluate(() => new Promise((listo) => requestAnimationFrame(() => requestAnimationFrame(listo))))
   await p.keyboard.type('12')
   igual(await costo.inputValue(), '30÷12', 'lo escrito')
   await p.getByText('= S/ 2.50 por unidad').waitFor()

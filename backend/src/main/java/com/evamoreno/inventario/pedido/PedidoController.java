@@ -133,6 +133,15 @@ public class PedidoController {
         return service.despachar(id, request != null && Boolean.TRUE.equals(request.entregarLoDisponible()));
     }
 
+    @PostMapping("/{id}/unir")
+    @Operation(summary = "Unir a su nota lo que ya hay de un saldo",
+            description = "Las unidades disponibles del saldo pasan a la nota original como una corrección (salen de "
+                    + "los lotes, la nota conserva su número y queda en su historial). Lo que todavía falta sigue en el "
+                    + "saldo; si pasa todo, el saldo se borra. Devuelve la nota original.")
+    public Detalle unirSaldo(@PathVariable Long id) {
+        return service.unirSaldo(id);
+    }
+
     @PostMapping("/{id}/primero")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Pasar un pedido pendiente al primer lugar de la fila",
