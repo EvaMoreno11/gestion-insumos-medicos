@@ -47,6 +47,9 @@ import com.evamoreno.inventario.pedido.PedidoDto.CorreccionResponse;
 import com.evamoreno.inventario.pedido.PedidoDto.CostoPedido;
 import com.evamoreno.inventario.pedido.PedidoDto.CrearRequest;
 import com.evamoreno.inventario.pedido.PedidoDto.Detalle;
+import com.evamoreno.inventario.pedido.PedidoDto.LotesElegidosRequest;
+import com.evamoreno.inventario.pedido.PedidoDto.OpcionLote;
+import com.evamoreno.inventario.pedido.PedidoDto.OpcionesDeLotes;
 import com.evamoreno.inventario.pedido.PedidoDto.Disponibilidad;
 import com.evamoreno.inventario.pedido.PedidoDto.Grupo;
 import com.evamoreno.inventario.pedido.PedidoDto.ItemActualizarRequest;
@@ -354,6 +357,9 @@ public class PedidoService {
         pedido.exigirBorrador();
         PedidoItem item = buscarItem(pedido, itemId);
 
+        if (r.cantidad() != item.getCantidad()) {
+            item.olvidarLotes(); // con otra cantidad, los lotes elegidos ya no suman: vuelve a lo automático
+        }
         item.setCantidad(r.cantidad());
         if (r.precio() != null) {
             item.fijarPrecio(r.precio(), true);
@@ -403,6 +409,100 @@ public class PedidoService {
         return detalle(pedido);
     }
 
+    // ================================================================== lotes elegidos a mano
+
+    /** Entre qué lotes se puede elegir para un ítem pendiente y cuántas unidades le tocan (ver {@link #elegirLotes}). */
+    @Transactional(readOnly = true)
+    public OpcionesDeLotes opcionesDeLotes(Long pedidoId, Long itemId) {
+        return opcionesDeLotes(itemConStock(pedidoId, itemId));
+    }
+
+    /**
+     * Elige a mano de qué lotes sale un ítem pendiente ("Cambiar lotes"), por ejemplo, todo de un lote. Deben sumar
+     * lo que le toca en la fila y no pueden usar lo que otro pedido eligió a mano. Se ve en el pedido y en la hoja
+     * para alistar, y al despachar salen esos lotes. Los demás pedidos se reparten lo que queda.
+     */
+    public Detalle elegirLotes(Long pedidoId, Long itemId, LotesElegidosRequest r) {
+        PedidoItem item = itemConStock(pedidoId, itemId);
+        Map<Long, Integer> porLote = new LinkedHashMap<>();
+        r.lotes().stream().filter(l -> l.cantidad() > 0)
+                .forEach(l -> porLote.merge(l.loteId(), l.cantidad(), Integer::sum));
+        if (porLote.isEmpty()) {
+            throw new SolicitudInvalidaException("Indica cuántas unidades salen de cada lote");
+        }
+        OpcionesDeLotes opciones = opcionesDeLotes(item);
+        if (opciones.unidades() == 0) {
+            throw new ConflictoException("No hay stock de " + item.getDescripcion() + " para este pedido: no hay lotes "
+                    + "que elegir");
+        }
+        int suma = porLote.values().stream().mapToInt(Integer::intValue).sum();
+        if (suma != opciones.unidades()) {
+            throw new ConflictoException("Los lotes deben sumar " + opciones.unidades()
+                    + (opciones.unidades() < item.getCantidad() ? " (lo que hay para este pedido)" : "")
+                    + " y suman " + suma);
+        }
+        Map<Long, OpcionLote> porId = opciones.lotes().stream()
+                .collect(Collectors.toMap(OpcionLote::loteId, Function.identity()));
+        List<LoteElegido> eleccion = new ArrayList<>();
+        porLote.forEach((loteId, cantidad) -> {
+            OpcionLote opcion = porId.get(loteId);
+            if (opcion == null) {
+                throw new ConflictoException("Ese lote no se puede usar para " + item.getDescripcion()
+                        + ": es de otro producto, está vencido o no le quedan unidades libres");
+            }
+            if (cantidad > opcion.hay()) {
+                throw new ConflictoException("Del lote " + (opcion.numeroLote() == null ? "sin número"
+                        : opcion.numeroLote()) + " solo hay " + opcion.hay() + " para este pedido");
+            }
+            eleccion.add(new LoteElegido(loteId, cantidad));
+        });
+        item.elegirLotes(eleccion);
+        pedidos.flush();
+        return detalle(item.getPedido());
+    }
+
+    /** Vuelve a lo automático: primero el lote que vence antes, según su lugar en la fila. */
+    public Detalle lotesAutomaticos(Long pedidoId, Long itemId) {
+        Pedido pedido = buscar(pedidoId);
+        pedido.exigirBorrador();
+        buscarItem(pedido, itemId).olvidarLotes();
+        pedidos.flush();
+        return detalle(pedido);
+    }
+
+    /** Un ítem de un pedido pendiente que sale del inventario (no uno escrito a mano). */
+    private PedidoItem itemConStock(Long pedidoId, Long itemId) {
+        Pedido pedido = buscar(pedidoId);
+        pedido.exigirBorrador();
+        PedidoItem item = buscarItem(pedido, itemId);
+        if (item.esManual()) {
+            throw new ConflictoException("\"" + item.getDescripcion() + "\" está escrito a mano: no sale de ningún lote");
+        }
+        return item;
+    }
+
+    /**
+     * Lo que le toca al ítem en la fila y lo que puede usar de cada lote: su stock menos lo que otros pedidos
+     * eligieron a mano (los automáticos se acomodan con lo que quede).
+     */
+    private OpcionesDeLotes opcionesDeLotes(PedidoItem item) {
+        Long productoId = item.getProducto().getId();
+        List<Lote> lotes = stock.lotesDespachables(List.of(productoId)).getOrDefault(productoId, List.of());
+        List<PedidoItem> pendientes = pedidos.itemsPendientesDe(List.of(productoId));
+        PlanDeLotes.Resultado plan = PlanDeLotes.calcular(demandas(pendientes), Map.of(productoId, lotes),
+                elegidos(pendientes, item.getId()));
+        Map<Long, Integer> deOtros = new HashMap<>();
+        for (Long otro : plan.aMano()) {
+            plan.de(otro).forEach(a -> deOtros.merge(a.lote().getId(), a.cantidad(), Integer::sum));
+        }
+        List<OpcionLote> opciones = lotes.stream()
+                .map(l -> new OpcionLote(l.getId(), l.getNumeroLote(), l.getFechaVencimiento(),
+                        l.getCantidadActual() - deOtros.getOrDefault(l.getId(), 0)))
+                .filter(o -> o.hay() > 0)
+                .toList();
+        return new OpcionesDeLotes(plan.unidades().getOrDefault(item.getId(), 0), opciones);
+    }
+
     // ================================================================== despacho
 
     /**
@@ -426,8 +526,8 @@ public class PedidoService {
             throw new ConflictoException("Falta el precio de: " + String.join("; ", sinPrecio));
         }
         // Los lotes que se veían para alistar: lo que le toca en la fila (bloqueado hasta terminar)
-        Map<Long, List<PlanFefo.Asignacion>> lotes = planDeLotes(pedido.getItems(), true);
-        Map<Long, Integer> asignado = PlanDeLotes.unidades(lotes);
+        PlanDeLotes.Resultado lotes = planDeLotes(pedido.getItems(), true);
+        Map<Long, Integer> asignado = lotes.unidades();
         List<PedidoItem> incompletos = pedido.getItems().stream().filter(i -> faltante(i, asignado) > 0).toList();
         if (!incompletos.isEmpty()) {
             if (!entregarLoDisponible) {
@@ -449,9 +549,9 @@ public class PedidoService {
         String referencia = numero != null ? "Nota de pedido " + numero : "Pedido " + pedido.getId() + " (solo tabla)";
         for (PedidoItem item : pedido.getItems()) {
             if (!item.esManual()) {
-                salidasDeLotes(item, item.getCantidad(), lotes.getOrDefault(item.getId(), List.of()), item.getId(),
-                        referencia);
+                salidasDeLotes(item, item.getCantidad(), lotes.de(item.getId()), item.getId(), referencia);
             }
+            item.olvidarLotes(); // ya salieron: la elección a mano no se necesita más
         }
         pedido.marcarDespachado(numero, Instant.now(clock));
         pedido.definirPlazo(pedido.getCliente().getPlazoDias()); // plazo habitual del cliente (o sin plazo)
@@ -579,8 +679,8 @@ public class PedidoService {
                 : "el pedido " + original.getId());
 
         // Lo que pasa: los ítems a mano completos (no llevan stock) y, de cada producto, lo que ya tiene asegurado
-        Map<Long, List<PlanFefo.Asignacion>> lotes = planDeLotes(saldo.getItems(), true);
-        Map<Long, Integer> asignado = PlanDeLotes.unidades(lotes);
+        PlanDeLotes.Resultado lotes = planDeLotes(saldo.getItems(), true);
+        Map<Long, Integer> asignado = lotes.unidades();
         List<String> detalle = new ArrayList<>();
         List<PedidoItem> pasaronCompletos = new ArrayList<>();
         for (PedidoItem item : List.copyOf(saldo.getItems())) {
@@ -602,7 +702,7 @@ public class PedidoService {
                             + "): iguálalos antes de unir");
                 }
                 int antes = enLaNota.getCantidad();
-                salidasDeLotes(item, pasa, lotes.getOrDefault(item.getId(), List.of()), enLaNota.getId(), referencia);
+                salidasDeLotes(item, pasa, lotes.de(item.getId()), enLaNota.getId(), referencia);
                 enLaNota.setCantidad(antes + pasa);
                 detalle.add(item.getDescripcion() + ": " + antes + " → " + (antes + pasa) + " (se entregan " + pasa
                         + " más)");
@@ -611,7 +711,7 @@ public class PedidoService {
                 original.getItems().add(nuevo);
                 pedidos.flush(); // para que el ítem tenga id antes de su salida
                 if (!nuevo.esManual()) {
-                    salidasDeLotes(item, pasa, lotes.getOrDefault(item.getId(), List.of()), nuevo.getId(), referencia);
+                    salidasDeLotes(item, pasa, lotes.de(item.getId()), nuevo.getId(), referencia);
                 }
                 detalle.add("Agregado: " + item.getDescripcion() + " × " + pasa + " a "
                         + soles(item.getPrecioUnitario()));
@@ -620,6 +720,7 @@ public class PedidoService {
                 pasaronCompletos.add(item);
             } else {
                 item.setCantidad(item.getCantidad() - pasa);
+                item.olvidarLotes(); // lo que sigue en el saldo todavía no tiene stock
             }
         }
         if (detalle.isEmpty()) {
@@ -878,7 +979,7 @@ public class PedidoService {
     @Transactional(readOnly = true)
     public NotaPedido cotizacion(Long id) {
         Pedido pedido = pendiente(id, "cotización");
-        Map<Long, List<PlanFefo.Asignacion>> previstos = planDeLotes(pedido.getItems(), false);
+        PlanDeLotes.Resultado previstos = planDeLotes(pedido.getItems(), false);
         LocalDate hoy = stock.hoy();
         List<NotaPedido.Fila> filas = new ArrayList<>();
         int numero = 0;
@@ -887,7 +988,7 @@ public class PedidoService {
                 continue;
             }
             Lote lote = item.esManual() ? null
-                    : loteParaCotizar(item, previstos.getOrDefault(item.getId(), List.of()), hoy);
+                    : loteParaCotizar(item, previstos.de(item.getId()), hoy);
             filas.add(fila(++numero, item, lote == null ? null : lote.getNumeroLote(), vencimiento(lote),
                     item.getCantidad()));
         }
@@ -921,7 +1022,7 @@ public class PedidoService {
     @Transactional(readOnly = true)
     public NotaPedido alistar(Long id) {
         Pedido pedido = pendiente(id, "hoja para alistar");
-        Map<Long, List<PlanFefo.Asignacion>> previstos = planDeLotes(pedido.getItems(), false);
+        PlanDeLotes.Resultado previstos = planDeLotes(pedido.getItems(), false);
         List<NotaPedido.Fila> filas = new ArrayList<>();
         int numero = 0;
         for (PedidoItem item : pedido.getItems()) {
@@ -934,7 +1035,7 @@ public class PedidoService {
                 continue;
             }
             int falta = item.getCantidad();
-            for (PlanFefo.Asignacion asignacion : previstos.getOrDefault(item.getId(), List.of())) {
+            for (PlanFefo.Asignacion asignacion : previstos.de(item.getId())) {
                 filas.add(fila(n, item, asignacion.lote().getNumeroLote(), vencimiento(asignacion.lote()),
                         asignacion.cantidad()));
                 falta -= asignacion.cantidad();
@@ -1047,22 +1148,30 @@ public class PedidoService {
     }
 
     /**
-     * Unidades aseguradas para cada uno de esos ítems, repartiendo el stock entre TODOS los pedidos
-     * pendientes que piden los mismos productos, del más antiguo al más nuevo.
-     */
-    /**
-     * De qué lotes sale cada ítem pendiente de los productos de estos ítems, en el orden de la fila (ver
-     * {@link PlanDeLotes}). Incluye los ítems de otros pedidos pendientes de esos productos.
+     * De qué lotes sale cada ítem pendiente de los productos de estos ítems, en el orden de la fila y con los lotes
+     * elegidos a mano (ver {@link PlanDeLotes}). Incluye los ítems de otros pedidos pendientes de esos productos.
      *
      * @param bloquear al despachar o unir: los lotes quedan bloqueados hasta terminar la transacción
      */
-    private Map<Long, List<PlanFefo.Asignacion>> planDeLotes(Collection<PedidoItem> items, boolean bloquear) {
+    private PlanDeLotes.Resultado planDeLotes(Collection<PedidoItem> items, boolean bloquear) {
         List<Long> ids = idsDeProductos(items);
         if (ids.isEmpty()) {
-            return Map.of();
+            return PlanDeLotes.Resultado.VACIO;
         }
         Map<Long, List<Lote>> lotes = bloquear ? stock.lotesDespachablesBloqueados(ids) : stock.lotesDespachables(ids);
-        return PlanDeLotes.calcular(demandas(pedidos.itemsPendientesDe(ids)), lotes);
+        List<PedidoItem> pendientes = pedidos.itemsPendientesDe(ids);
+        return PlanDeLotes.calcular(demandas(pendientes), lotes, elegidos(pendientes, null));
+    }
+
+    /** Los lotes elegidos a mano de esos ítems (por id de ítem), menos los de {@code sinElQue}. */
+    private static Map<Long, List<LoteElegido>> elegidos(List<PedidoItem> items, Long sinElQue) {
+        Map<Long, List<LoteElegido>> elegidos = new HashMap<>();
+        for (PedidoItem item : items) {
+            if (!item.getId().equals(sinElQue) && !item.getLotesElegidos().isEmpty()) {
+                elegidos.put(item.getId(), item.getLotesElegidos());
+            }
+        }
+        return elegidos;
     }
 
     /** Salidas de un ítem desde los lotes de su plan; deben cubrir justo la cantidad. */
@@ -1077,6 +1186,10 @@ public class PedidoService {
         }
     }
 
+    /**
+     * Unidades aseguradas para cada uno de esos ítems, repartiendo el stock entre TODOS los pedidos
+     * pendientes que piden los mismos productos, del más antiguo al más nuevo.
+     */
     private Map<Long, Integer> repartoPara(Collection<PedidoItem> items) {
         List<Long> ids = idsDeProductos(items);
         if (ids.isEmpty()) {
@@ -1162,13 +1275,13 @@ public class PedidoService {
     private Detalle detalle(Pedido pedido) {
         pedidos.flush(); // asegura que los ítems nuevos ya tengan id
         boolean borrador = pedido.getEstado() == EstadoPedido.BORRADOR;
-        Map<Long, List<PlanFefo.Asignacion>> previstos = borrador ? planDeLotes(pedido.getItems(), false) : Map.of();
-        Map<Long, Integer> asignado = PlanDeLotes.unidades(previstos);
+        PlanDeLotes.Resultado previstos = borrador ? planDeLotes(pedido.getItems(), false) : PlanDeLotes.Resultado.VACIO;
+        Map<Long, Integer> asignado = previstos.unidades();
         Map<Long, List<LoteNeto>> entregado = entregadoPorItem(pedido);
 
         List<ItemResponse> items = pedido.getItems().stream()
                 .map(item -> item(item, pedido.getEstado(), asignado, entregado.getOrDefault(item.getId(), List.of()),
-                        previstos.getOrDefault(item.getId(), List.of())))
+                        previstos.de(item.getId()), previstos.aMano().contains(item.getId())))
                 .toList();
         int conFaltante = (int) items.stream().filter(i -> i.faltante() != null && i.faltante() > 0).count();
         int sinPrecio = (int) items.stream().filter(i -> i.precioUnitario() == null).count();
@@ -1211,9 +1324,10 @@ public class PedidoService {
     /**
      * @param entregado de qué lotes salió (pedido despachado)
      * @param previstos de qué lotes saldría (borrador: para alistar)
+     * @param lotesAMano esos lotes se eligieron a mano (borrador)
      */
     private static ItemResponse item(PedidoItem item, EstadoPedido estado, Map<Long, Integer> asignado,
-            List<LoteNeto> entregado, List<PlanFefo.Asignacion> previstos) {
+            List<LoteNeto> entregado, List<PlanFefo.Asignacion> previstos, boolean lotesAMano) {
         Disponibilidad disponibilidad = null;
         Integer disponible = null;
         Integer faltante = null;
@@ -1237,7 +1351,7 @@ public class PedidoService {
                                 l.lote().getFechaVencimiento(), l.cantidad())).toList()
                         : entregado.stream().map(l -> new LoteEntregado(l.lote().getId(), l.lote().getNumeroLote(),
                                 l.lote().getFechaVencimiento(), l.cantidad())).toList(),
-                costoUnitario(item, estado, entregado));
+                lotesAMano, costoUnitario(item, estado, entregado));
     }
 
     /**

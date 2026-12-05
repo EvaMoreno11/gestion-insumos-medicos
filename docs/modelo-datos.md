@@ -162,6 +162,8 @@ erDiagram
     PEDIDO ||--o{ PEDIDO_ITEM : contiene
     PRODUCTO ||--o{ PEDIDO_ITEM : "se pide en"
     PEDIDO_ITEM ||--o{ MOVIMIENTO : "sale en"
+    PEDIDO_ITEM ||--o{ PEDIDO_ITEM_LOTE : "lotes elegidos a mano"
+    LOTE ||--o{ PEDIDO_ITEM_LOTE : "elegido en"
     PEDIDO |o--o{ PEDIDO : "lo que faltó pasa a un saldo"
 
     PEDIDO {
@@ -186,6 +188,11 @@ erDiagram
         int cantidad "> 0; puede superar el stock"
         numeric precio_unitario "NULL = falta definirlo"
         boolean precio_manual "true = lo escribió el usuario"
+    }
+    PEDIDO_ITEM_LOTE {
+        bigint pedido_item_id PK, FK "se borra con el ítem"
+        bigint lote_id PK, FK "se borra con el lote"
+        int cantidad "> 0"
     }
     NUMERACION_NOTA {
         varchar serie
@@ -227,6 +234,7 @@ stateDiagram-v2
 - **Solo tabla.** Un pedido `SOLO_TABLA` se entrega con un documento que tiene únicamente la tabla de productos y el total: sin nombre del negocio, cliente, fecha ni número. Se elige al crear el pedido y se puede cambiar mientras sea borrador. Descuenta el inventario como cualquier pedido, no consume la numeración de las notas y en el kárdex queda como "Pedido N (solo tabla)".
 - **Ítem a mano → producto.** `PUT /items/{itemId}/producto` convierte un ítem escrito a mano en un producto del catálogo. La línea toma el nombre, la presentación y la marca del producto; conserva la cantidad y el precio (si no tenía precio, se calcula).
 - **Los lotes no se guardan en el pedido pendiente: se calculan.** Cada ítem muestra de qué lotes saldría según su lugar en la fila (`PlanDeLotes`: FEFO con lo que dejan los pedidos de antes, como `RepartoDeStock` pero lote por lote), así que si llegan lotes nuevos el cálculo cambia solo. Al despachar se calcula igual con los lotes bloqueados y salen exactamente esos, aunque el pedido se despache fuera de turno: no se lleva los lotes que la fila le daba a otro.
+- **Lotes elegidos a mano** ("Cambiar lotes", `PUT /items/{itemId}/lotes`, tabla `pedido_item_lote`). La fila sigue decidiendo *cuántas* unidades le tocan a cada ítem; la elección solo cambia *de qué lotes*. Por eso debe sumar justo lo que le toca y no puede usar lo que otro pedido eligió a mano. Al calcular, los elegidos se quedan primero con sus lotes y los automáticos se reparten lo que queda, en el orden de la fila (ninguno pierde unidades: solo pueden pasar a otro lote). La elección se borra si cambia la cantidad del ítem, al despachar o con `DELETE /items/{itemId}/lotes`; y se ignora (vuelve a lo automático) si ya no sirve, por ejemplo, porque esas unidades salieron por otro lado o el lote venció.
 - **Un pedido despachado no se modifica.** Solo los borradores se editan o se anulan.
 
 ### Nota de pedido

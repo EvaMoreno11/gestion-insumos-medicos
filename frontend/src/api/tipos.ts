@@ -306,6 +306,14 @@ export type DocumentoPedido = 'NOTA' | 'SOLO_TABLA'
 
 export type Disponibilidad = 'DISPONIBLE' | 'PARCIAL' | 'SIN_STOCK' | 'NO_REGISTRADO' | 'DESPACHADO'
 
+/** Entre qué lotes se puede elegir para un ítem pendiente ("Cambiar lotes") */
+export interface OpcionesDeLotes {
+  /** Lo que le toca en la fila: los lotes elegidos deben sumar esto */
+  unidades: number
+  /** Primero el que vence antes. "hay" no cuenta lo que otros pedidos eligieron a mano */
+  lotes: { loteId: number; numeroLote: string | null; fechaVencimiento: string | null; hay: number }[]
+}
+
 export interface LoteEntregado {
   loteId: number
   numeroLote: string | null
@@ -329,6 +337,8 @@ export interface PedidoItem {
   faltante: number | null
   /** Despachado: de qué lotes salió. Pendiente: de qué lotes saldrá (lo que le toca en la fila, para alistar) */
   lotes: LoteEntregado[]
+  /** Pendiente: sus lotes se eligieron a mano con "Cambiar lotes" */
+  lotesAMano: boolean
   /**
    * Uso interno (nunca en la nota): en un borrador, el costo actual del producto; en un despachado, el costo con el
    * que salió de sus lotes. null si se escribió a mano o no se sabe

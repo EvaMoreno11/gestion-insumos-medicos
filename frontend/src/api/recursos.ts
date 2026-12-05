@@ -23,6 +23,7 @@ import type {
   MedioPago,
   Negocio,
   Numeracion,
+  OpcionesDeLotes,
   Pagina,
   Pedido,
   PedidoResumen,
@@ -166,6 +167,12 @@ export const pedidos = {
   /** Un ítem escrito a mano pasa a ser un producto del inventario */
   vincularProducto: (id: number, itemId: number, productoId: number) =>
     api<Pedido>(`/api/pedidos/${id}/items/${itemId}/producto`, { metodo: 'PUT', cuerpo: { productoId } }),
+  /** "Cambiar lotes" de un ítem pendiente: entre qué lotes elegir, elegirlos o volver a lo automático */
+  opcionesDeLotes: (id: number, itemId: number) => api<OpcionesDeLotes>(`/api/pedidos/${id}/items/${itemId}/lotes`),
+  elegirLotes: (id: number, itemId: number, lotes: { loteId: number; cantidad: number }[]) =>
+    api<Pedido>(`/api/pedidos/${id}/items/${itemId}/lotes`, { metodo: 'PUT', cuerpo: { lotes } }),
+  lotesAutomaticos: (id: number, itemId: number) =>
+    api<Pedido>(`/api/pedidos/${id}/items/${itemId}/lotes`, { metodo: 'DELETE' }),
   anular: (id: number) => api<Pedido>(`/api/pedidos/${id}/anular`, { metodo: 'POST' }),
   /** Pasa un pedido pendiente al primer lugar de la fila: se queda primero con el stock que necesita */
   atenderPrimero: (id: number) => api<void>(`/api/pedidos/${id}/primero`, { metodo: 'POST' }),
