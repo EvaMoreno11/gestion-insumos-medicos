@@ -87,6 +87,8 @@ public class PedidoService {
 
     private static final int TAMANO_MAXIMO_PAGINA = 100;
     private static final DateTimeFormatter MES_ANIO = DateTimeFormatter.ofPattern("MM/yyyy");
+    /** Motivo de la corrección que hace "Unir lo que hay a la nota" en un saldo. */
+    static final String MOTIVO_UNIR_SALDO = "Se unió el saldo";
 
     private final PedidoRepository pedidos;
     private final ClienteRepository clientes;
@@ -544,6 +546,89 @@ public class PedidoService {
         pedido.getCorrecciones().add(new CorreccionPedido(pedido, Instant.now(clock), motivo,
                 String.join("\n", detalle), totalAntes, total(pedido)));
         return detalle(pedido);
+    }
+
+    // ================================================================== unir un saldo a su nota
+
+    /**
+     * Une a la nota original lo que ya hay de un saldo (lo que faltó entregar), para que el pedido no quede partido
+     * en varias notas. Las unidades disponibles pasan a la nota como una corrección: salen de los lotes (primero el
+     * que vence antes), la nota conserva su número y queda en su historial. Lo que todavía falta sigue en el saldo;
+     * si pasa todo, el saldo se borra. Todo en una transacción: o se une o no cambia nada.
+     *
+     * @return la nota original, ya con lo unido
+     */
+    public Detalle unirSaldo(Long id) {
+        Pedido saldo = buscar(id);
+        saldo.exigirBorrador();
+        if (!saldo.esSaldo()) {
+            throw new ConflictoException("Este pedido no es un saldo: no tiene una nota a la que unirse");
+        }
+        Pedido original = buscar(saldo.getOrigenId());
+        if (original.getEstado() != EstadoPedido.DESPACHADO) {
+            throw new ConflictoException("El pedido original no está despachado");
+        }
+        pedidos.flush();
+        BigDecimal totalAntes = total(original);
+        String referencia = "Corrección de " + (original.getNumero() != null ? "la nota " + original.getNumero()
+                : "el pedido " + original.getId());
+
+        // Lo que pasa: los ítems a mano completos (no llevan stock) y, de cada producto, lo que ya tiene asegurado
+        Map<Long, Integer> asignado = repartoPara(saldo.getItems());
+        List<String> detalle = new ArrayList<>();
+        List<PedidoItem> pasaronCompletos = new ArrayList<>();
+        for (PedidoItem item : List.copyOf(saldo.getItems())) {
+            int pasa = item.esManual() ? item.getCantidad()
+                    : Math.min(item.getCantidad(), asignado.getOrDefault(item.getId(), 0));
+            if (pasa == 0) {
+                continue;
+            }
+            if (item.getPrecioUnitario() == null) {
+                throw new ConflictoException("Falta el precio de \"" + item.getDescripcion() + "\"");
+            }
+            PedidoItem enLaNota = item.esManual() ? null : original.getItems().stream()
+                    .filter(i -> !i.esManual() && i.getProducto().getId().equals(item.getProducto().getId()))
+                    .findFirst().orElse(null);
+            if (enLaNota != null) {
+                if (enLaNota.getPrecioUnitario().compareTo(item.getPrecioUnitario()) != 0) {
+                    throw new ConflictoException("\"" + item.getDescripcion() + "\" tiene otro precio en el saldo ("
+                            + soles(item.getPrecioUnitario()) + ") que en la nota (" + soles(enLaNota.getPrecioUnitario())
+                            + "): iguálalos antes de unir");
+                }
+                int antes = enLaNota.getCantidad();
+                movimientoService.registrarSalidaDePedido(item.getProducto().getId(), pasa, enLaNota.getId(),
+                        referencia);
+                enLaNota.setCantidad(antes + pasa);
+                detalle.add(item.getDescripcion() + ": " + antes + " → " + (antes + pasa) + " (se entregan " + pasa
+                        + " más)");
+            } else {
+                PedidoItem nuevo = PedidoItem.copiaPara(original, item, pasa); // mismo precio que en el saldo
+                original.getItems().add(nuevo);
+                pedidos.flush(); // para que el ítem tenga id antes de su salida
+                if (!nuevo.esManual()) {
+                    movimientoService.registrarSalidaDePedido(item.getProducto().getId(), pasa, nuevo.getId(),
+                            referencia);
+                }
+                detalle.add("Agregado: " + item.getDescripcion() + " × " + pasa + " a "
+                        + soles(item.getPrecioUnitario()));
+            }
+            if (pasa == item.getCantidad()) {
+                pasaronCompletos.add(item);
+            } else {
+                item.setCantidad(item.getCantidad() - pasa);
+            }
+        }
+        if (detalle.isEmpty()) {
+            throw new ConflictoException("Todavía no hay nada del saldo para unir: no hay stock de sus productos");
+        }
+        saldo.getItems().removeAll(pasaronCompletos);
+        if (saldo.getItems().isEmpty()) {
+            pedidos.delete(saldo); // pasó todo: el saldo ya no tiene nada pendiente
+        }
+        pedidos.flush();
+        original.getCorrecciones().add(new CorreccionPedido(original, Instant.now(clock), MOTIVO_UNIR_SALDO,
+                String.join("\n", detalle), totalAntes, total(original)));
+        return detalle(original);
     }
 
     /**
