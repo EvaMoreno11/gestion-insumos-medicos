@@ -6,14 +6,13 @@ import type { Categoria } from '../api/tipos'
 import { Aviso, Boton, BotonEnlace, Buscador, Campo, Cargando, ESTILO_CAMPO, EstadoCarga, Etiqueta, Tarjeta, Vacio } from '../componentes/basicos'
 import { DialogoCategoria } from '../componentes/categorias'
 import { Pantalla } from '../componentes/Pantalla'
-import { useCarga, useRetardo } from '../hooks'
+import { useBusquedaEnUrl, useCarga } from '../hooks'
 import { dinero, leerDecimal, leerEntero, ordenarPorNombre, unir } from '../util/formato'
 
 // ------------------------------------------------------------------ lista
 
 export function Productos() {
-  const [texto, setTexto] = useState('')
-  const buscado = useRetardo(texto.trim())
+  const { texto, setTexto, buscado } = useBusquedaEnUrl()
   const { datos, cargando, error } = useCarga(() => productos.buscar(buscado, { tamano: 50 }), buscado)
 
   return (

@@ -67,7 +67,14 @@ export const categoriasPrecio = {
 }
 
 export const clientes = {
-  buscar: (buscar: string) => api<Pagina<ClienteResumen>>('/api/clientes', { params: { buscar, tamano: 50 } }),
+  /** Todos los que coinciden (sin texto, todos los clientes). La API los da de 100 en 100 */
+  buscar: async (buscar: string): Promise<ClienteResumen[]> => {
+    const pagina = (n: number) =>
+      api<Pagina<ClienteResumen>>('/api/clientes', { params: { buscar, tamano: 100, pagina: n } })
+    const primera = await pagina(0)
+    const resto = await Promise.all(Array.from({ length: Math.max(0, primera.totalPaginas - 1) }, (_, i) => pagina(i + 1)))
+    return [primera, ...resto].flatMap((p) => p.contenido)
+  },
   obtener: (id: number) => api<ClienteDetalle>(`/api/clientes/${id}`),
   /** Productos que se le vendieron (pedidos despachados), primero lo comprado más recientemente */
   productos: (id: number, filtro: { buscar?: string; pagina?: number }) =>

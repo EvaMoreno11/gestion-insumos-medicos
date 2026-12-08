@@ -7,14 +7,14 @@ import { Aviso, Boton, BotonEnlace, Buscador, Campo, Cargando, EstadoCarga, Etiq
 import { DatosCliente, MedallaDelCliente, SelectorCategoria } from '../componentes/dominio'
 import { Pantalla } from '../componentes/Pantalla'
 import { TextoGanancia } from '../componentes/resumen'
-import { useBusquedaEnUrl, useCarga, useListaConVerMas, useRetardo } from '../hooks'
+import { useBusquedaEnUrl, useCarga, useEstadoRecordado, useListaConVerMas } from '../hooks'
 import { conUnidad, dinero, fechaDia, haceDias, porcentaje as textoPorcentaje, unir } from '../util/formato'
 
 // ------------------------------------------------------------------ lista
 
+/** Todos los clientes, numerados de mejor a menos bueno (los sin compras al final). Al buscar conservan su número. */
 export function Clientes() {
-  const [texto, setTexto] = useState('')
-  const buscado = useRetardo(texto.trim())
+  const { texto, setTexto, buscado } = useBusquedaEnUrl()
   const { datos, cargando, error } = useCarga(() => clientes.buscar(buscado), buscado)
 
   return (
@@ -33,13 +33,19 @@ export function Clientes() {
       <div className="space-y-3">
         <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar por nombre, RUC, local o contacto…" />
         <EstadoCarga cargando={cargando} error={error} hayDatos={datos !== undefined}>
+          {datos && datos.length > 0 && (
+            <p className="mb-2 text-sm text-slate-500">
+              {datos.length} {datos.length === 1 ? 'cliente' : 'clientes'}
+            </p>
+          )}
           <ul className="space-y-2 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
-            {datos?.contenido.map((c) => (
+            {datos?.map((c) => (
               <li key={c.id}>
                 <Link
                   to={`/clientes/${c.id}`}
                   className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 active:bg-slate-50"
                 >
+                  <span className="min-w-5 shrink-0 text-right text-sm tabular-nums text-slate-500">{c.numero}</span>
                   <DatosCliente cliente={c} />
                   {c.porcentaje === null ? (
                     <Etiqueta color="ambar">Sin categoría</Etiqueta>
@@ -50,7 +56,7 @@ export function Clientes() {
               </li>
             ))}
           </ul>
-          {datos?.contenido.length === 0 && (
+          {datos?.length === 0 && (
             <Vacio>{buscado ? `No hay clientes que coincidan con “${buscado}”.` : 'Aún no hay clientes.'}</Vacio>
           )}
         </EstadoCarga>
@@ -316,7 +322,7 @@ function ProductosDelCliente({ id, clasificacion }: { id: number; clasificacion?
     `${id}|${buscado}`,
     (r) => r.contenido,
   )
-  const [abierto, setAbierto] = useState<number | null>(null)
+  const [abierto, setAbierto] = useEstadoRecordado<number | null>('producto-abierto', null)
   const total = datos?.totalElementos ?? 0
 
   return (

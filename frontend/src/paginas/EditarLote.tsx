@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { ErrorApi, mensajeDe } from '../api/http'
 import { lotes, productos } from '../api/recursos'
 import type { Lote, ProductoDetalle } from '../api/tipos'
@@ -8,6 +8,7 @@ import { CampoMesAnio } from '../componentes/dominio'
 import { Pantalla } from '../componentes/Pantalla'
 import { useCarga } from '../hooks'
 import { leerEntero, mesAnio, mesAnioAFecha, numeroDeLote, unir } from '../util/formato'
+import { hayPantallaAnterior } from '../util/lugar'
 
 const NUMERO_VALIDO = /^[\sA-Za-z0-9./-]*$/
 
@@ -35,7 +36,6 @@ export default function EditarLote() {
 
 function Formulario({ producto, lote }: { producto: ProductoDetalle; lote: Lote }) {
   const navegar = useNavigate()
-  const ubicacion = useLocation()
   const [numero, setNumero] = useState(lote.numeroLote ?? '')
   const [vencimiento, setVencimiento] = useState(mesAnio(lote.fechaVencimiento))
   const [cantidad, setCantidad] = useState(String(lote.cantidad))
@@ -65,7 +65,7 @@ function Formulario({ producto, lote }: { producto: ProductoDetalle; lote: Lote 
 
   function volver() {
     // Igual que la flecha de la pantalla: si se abrió directo, no hay a dónde retroceder
-    if (ubicacion.key !== 'default') {
+    if (hayPantallaAnterior()) {
       navegar(-1)
     } else {
       navegar(`/inventario/${producto.id}`, { replace: true })

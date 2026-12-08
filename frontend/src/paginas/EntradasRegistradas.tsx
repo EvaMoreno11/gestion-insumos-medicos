@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Link } from 'react-router'
 import { mensajeDe } from '../api/http'
 import { movimientos } from '../api/recursos'
 import type { DiaEntradas, EntradaRegistrada } from '../api/tipos'
 import { Aviso, Boton, EstadoCarga, Vacio } from '../componentes/basicos'
 import { BuscadorYFechas } from '../componentes/filtros'
-import { useBusquedaConFechas, useListaConVerMas } from '../hooks'
+import { useBusquedaConFechas, useEstadoRecordado, useListaConVerMas } from '../hooks'
 import { diaLocal, dinero, hora, mesAnio, nombreDeFecha, unir } from '../util/formato'
 
 /**
@@ -59,6 +59,7 @@ export default function EntradasRegistradas() {
             <DiaDeEntradas
               // Al cambiar la búsqueda o las fechas, cada día vuelve a mostrarse cerrado
               key={`${filtro.clave}|${fecha}`}
+              nombre={`dia|${filtro.clave}|${fecha}`}
               fecha={fecha}
               cargadas={entradas}
               resumen={datos?.dias.find((d) => d.fecha === fecha)}
@@ -85,23 +86,39 @@ function textoEntradas(n: number): string {
 /** Cuántas entradas se ven de cada día antes de tocar "Ver más de este día". */
 const VISIBLES_POR_DIA = 3
 
+/** Todas las entradas de un día (la API las da de 100 en 100). */
+async function traerDia(buscado: string, fecha: string, total: number) {
+  const delDia: EntradaRegistrada[] = []
+  for (let pagina = 0; delDia.length < total; pagina++) {
+    const r = await movimientos.entradas({ buscar: buscado, desde: fecha, hasta: fecha, pagina, tamano: 100 })
+    delDia.push(...r.lista.contenido)
+    if (pagina + 1 >= r.lista.totalPaginas) {
+      break
+    }
+  }
+  return delDia
+}
+
 /**
  * Un día de la lista: su título con cuántas entradas y cuánto suman, las primeras 3 y "Ver N más de este día" para
  * desplegar el resto, así los días anteriores quedan cerca aunque un día tenga muchas. Si la lista se cortó en ese
  * día (carga de 50 en 50), al desplegarlo se trae el día completo.
  */
 function DiaDeEntradas({
+  nombre: nombreRecordado,
   fecha,
   cargadas,
   resumen,
   buscado,
 }: {
+  /** Para recordar si estaba desplegado al volver de un producto */
+  nombre: string
   fecha: string
   cargadas: EntradaRegistrada[]
   resumen: DiaEntradas | undefined
   buscado: string
 }) {
-  const [abierto, setAbierto] = useState(false)
+  const [abierto, setAbierto] = useEstadoRecordado(nombreRecordado, false)
   const [completo, setCompleto] = useState<EntradaRegistrada[]>()
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -117,15 +134,7 @@ function DiaDeEntradas({
       setCargando(true)
       setError(null)
       try {
-        const delDia: EntradaRegistrada[] = []
-        for (let pagina = 0; delDia.length < total; pagina++) {
-          const r = await movimientos.entradas({ buscar: buscado, desde: fecha, hasta: fecha, pagina, tamano: 100 })
-          delDia.push(...r.lista.contenido)
-          if (pagina + 1 >= r.lista.totalPaginas) {
-            break
-          }
-        }
-        setCompleto(delDia)
+        setCompleto(await traerDia(buscado, fecha, total))
       } catch (e) {
         setError(mensajeDe(e))
         return
@@ -135,6 +144,14 @@ function DiaDeEntradas({
     }
     setAbierto(true)
   }
+
+  // Al volver de un producto con el día desplegado, se trae completo si la lista se corta en él
+  const completar = useEffectEvent(() => {
+    if (abierto && cargadas.length < total) {
+      traerDia(buscado, fecha, total).then(setCompleto, (e) => setError(mensajeDe(e)))
+    }
+  })
+  useEffect(() => completar(), [])
 
   return (
     <section>

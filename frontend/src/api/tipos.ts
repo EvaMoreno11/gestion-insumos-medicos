@@ -72,9 +72,22 @@ export interface Resumen {
   ventasPorMes: { mes: string; ventas: number; ganancia: number; cobrado: number }[]
 }
 
+export interface ProductoVendido {
+  productoId: number
+  nombre: string
+  presentacion: string
+  marca: string
+  unidades: number
+  ventas: number
+  ganancia: number
+  /** % sobre las ventas con costo; null si no se puede calcular */
+  margen: number | null
+}
+
 export interface DetallesResumen {
   periodo: Periodo
-  productosMasVendidos: { productoId: number; nombre: string; presentacion: string; marca: string; unidades: number; ventas: number }[]
+  /** Los primeros 50 por ventas y los primeros 50 por ganancia, del que más vendió al que menos */
+  productosMasVendidos: ProductoVendido[]
   /** Todos los que compraron en el periodo, del que más compró al que menos */
   mejoresClientes: ClienteTop[]
   clientesInactivos: { clienteId: number; nombre: string; ultimoPedido: string; diasSinComprar: number; totalHistorico: number }[]
@@ -167,6 +180,8 @@ export type MedallaCliente = 'ORO' | 'PLATA' | 'BRONCE'
 
 export interface ClienteResumen {
   id: number
+  /** Puesto en la lista de todos los clientes (1, 2, 3…); al buscar conserva el suyo */
+  numero: number
   nombre: string
   rucDni: string | null
   porcentaje: number | null
@@ -196,7 +211,7 @@ export interface Local {
   telefono: string | null
 }
 
-export interface ClienteDetalle extends ClienteResumen {
+export interface ClienteDetalle extends Omit<ClienteResumen, 'numero'> {
   observaciones: string | null
   /** Plazo de pago habitual: null = sin definir; 0 = contado; N = crédito a N días */
   plazoDias: number | null
