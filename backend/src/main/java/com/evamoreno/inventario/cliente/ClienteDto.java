@@ -94,17 +94,18 @@ public final class ClienteDto {
      *                           apareció el cliente; vacío si no se buscó nada o solo coincidió su nombre o RUC
      */
     /**
+     * @param numero         puesto en la lista de todos los clientes (1, 2, 3…); al buscar, cada uno conserva el suyo
      * @param medalla        🥇🥈🥉 por lo que dejó en los últimos 12 meses; null si no compró en ese tiempo
      * @param dormido        💤: su último pedido fue hace más de 60 días
      * @param diasSinComprar días desde su último pedido despachado; null si nunca compró
      */
-    public record Resumen(Long id, String nombre, String rucDni, BigDecimal porcentaje, String categoria,
+    public record Resumen(Long id, int numero, String nombre, String rucDni, BigDecimal porcentaje, String categoria,
             boolean activo, List<LocalEncontrado> localesEncontrados, Medalla medalla, boolean dormido,
             Integer diasSinComprar) {
 
-        static Resumen de(Cliente c, Map<BigDecimal, String> letras, List<LocalEncontrado> localesEncontrados,
-                Clasificacion clasificacion) {
-            return new Resumen(c.getId(), c.getNombre(), c.getRucDni(), c.getPorcentaje(),
+        static Resumen de(Cliente c, int numero, Map<BigDecimal, String> letras,
+                List<LocalEncontrado> localesEncontrados, Clasificacion clasificacion) {
+            return new Resumen(c.getId(), numero, c.getNombre(), c.getRucDni(), c.getPorcentaje(),
                     CategoriaPrecioService.letraDe(letras, c.getPorcentaje()), c.isActivo(), localesEncontrados,
                     clasificacion.medalla(), clasificacion.dormido(), clasificacion.diasSinComprar());
         }

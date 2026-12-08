@@ -11,9 +11,13 @@ import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -49,7 +53,8 @@ public class ResumenService {
     static final int MESES_GRAFICO = 12;
     static final int DIAS_INACTIVO = 60;
     static final int DIAS_SIN_MOVIMIENTO = 90;
-    private static final int TOP = 10;
+    /** Productos más vendidos: hasta cuántos se pueden ver por ventas y cuántos por ganancia. */
+    private static final int MAXIMO_PRODUCTOS = 50;
     private static final int MAXIMO_LISTA = 20;
 
     /**
@@ -211,20 +216,37 @@ public class ResumenService {
                 pendiente());
     }
 
+    /**
+     * Los productos vendidos en el periodo, del que más vendió al que menos, con su ganancia y margen. Se quedan los
+     * que están entre los primeros por ventas o entre los primeros por ganancia: la pantalla los ordena de las dos
+     * formas, y el que más deja puede vender poco.
+     */
     private List<ProductoVendido> productosMasVendidos(Periodo periodo) {
-        return consulta("""
+        List<ProductoVendido> porVentas = consulta("""
                 SELECT pr.id, pr.nombre, pr.presentacion, pr.marca,
-                       SUM(lineas.cantidad) AS unidades, SUM(lineas.venta) AS ventas
+                       SUM(lineas.cantidad) AS unidades, SUM(lineas.venta) AS ventas,
+                       COALESCE(SUM(lineas.venta) FILTER (WHERE lineas.sin_costo), 0) AS ventas_sin_costo,
+                       COALESCE(SUM(lineas.costo) FILTER (WHERE NOT lineas.sin_costo), 0) AS costo
                 FROM (%s) lineas
                 JOIN producto pr ON pr.id = lineas.producto_id
                 GROUP BY pr.id, pr.nombre, pr.presentacion, pr.marca
-                ORDER BY ventas DESC, unidades DESC
-                LIMIT %d
-                """.formatted(LINEAS_VENDIDAS, TOP), periodo.desde(), periodo.hasta())
-                .query((rs, n) -> new ProductoVendido(rs.getLong("id"), rs.getString("nombre"),
-                        rs.getString("presentacion"), rs.getString("marca"), rs.getLong("unidades"),
-                        dinero(rs, "ventas")))
+                ORDER BY ventas DESC, unidades DESC, pr.id
+                """.formatted(LINEAS_VENDIDAS), periodo.desde(), periodo.hasta())
+                .query((rs, n) -> {
+                    Totales t = new Totales(dinero(rs, "ventas"), dinero(rs, "ventas_sin_costo"),
+                            dinero(rs, "costo"), 0);
+                    return new ProductoVendido(rs.getLong("id"), rs.getString("nombre"),
+                            rs.getString("presentacion"), rs.getString("marca"), rs.getLong("unidades"),
+                            t.ventas(), t.ganancia(), t.margen());
+                })
                 .list();
+        Set<Long> primeros = Stream.concat(
+                porVentas.stream().limit(MAXIMO_PRODUCTOS),
+                porVentas.stream().sorted(Comparator.comparing(ProductoVendido::ganancia).reversed())
+                        .limit(MAXIMO_PRODUCTOS))
+                .map(ProductoVendido::productoId)
+                .collect(Collectors.toSet());
+        return porVentas.stream().filter(p -> primeros.contains(p.productoId())).toList();
     }
 
     /**

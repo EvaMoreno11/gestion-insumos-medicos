@@ -288,6 +288,10 @@ class ResumenControllerTest extends IntegracionTest {
                 .andExpect(jsonPath("$.productosMasVendidos[*].nombre", contains("Jeringa 5 ml", "Guantes talla M")))
                 .andExpect(jsonPath("$.productosMasVendidos[0].unidades").value(6))
                 .andExpect(jsonPath("$.productosMasVendidos[0].ventas").value(66.0))
+                // 6 jeringas vendidas a 11 que costaron 10: ganancia 6, margen 9.1 %
+                .andExpect(jsonPath("$.productosMasVendidos[0].ganancia").value(6.0))
+                .andExpect(jsonPath("$.productosMasVendidos[0].margen").value(9.1))
+                .andExpect(jsonPath("$.productosMasVendidos[1].ganancia").value(2.0))
                 .andExpect(jsonPath("$.mejoresClientes[*].nombre", contains("Botica Grande", "Clínica Chica")))
                 .andExpect(jsonPath("$.mejoresClientes[0].ventas").value(77.0))
                 .andExpect(jsonPath("$.mejoresClientes[0].pedidos").value(1))

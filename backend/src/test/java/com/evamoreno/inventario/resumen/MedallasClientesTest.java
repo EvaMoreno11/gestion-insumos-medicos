@@ -87,6 +87,7 @@ class MedallasClientesTest extends IntegracionTest {
         mockMvc.perform(get("/api/clientes").param("tamano", "50"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.contenido[0].nombre").value("Botica 01"))
+                .andExpect(jsonPath("$.contenido[0].numero").value(1))
                 .andExpect(jsonPath("$.contenido[0].medalla").value("ORO"))
                 .andExpect(jsonPath("$.contenido[1].medalla").value("ORO"))
                 .andExpect(jsonPath("$.contenido[2].medalla").value("PLATA"))
@@ -104,6 +105,7 @@ class MedallasClientesTest extends IntegracionTest {
                 .andExpect(jsonPath("$.contenido[10].medalla").doesNotExist())
                 .andExpect(jsonPath("$.contenido[10].dormido").value(true))
                 .andExpect(jsonPath("$.contenido[11].nombre").value("Botica Nueva"))
+                .andExpect(jsonPath("$.contenido[11].numero").value(12)) // los sin compras también se cuentan
                 .andExpect(jsonPath("$.contenido[11].dormido").value(false))
                 .andExpect(jsonPath("$.contenido[11].diasSinComprar").doesNotExist());
 
@@ -111,7 +113,13 @@ class MedallasClientesTest extends IntegracionTest {
         mockMvc.perform(get("/api/clientes/{id}", clientes.get(0))).andExpect(jsonPath("$.medalla").value("ORO"));
         mockMvc.perform(get("/api/clientes/{id}", nueva)).andExpect(jsonPath("$.medalla").doesNotExist());
         mockMvc.perform(get("/api/clientes").param("buscar", "botica 10"))
-                .andExpect(jsonPath("$.contenido[0].medalla").value("BRONCE"));
+                .andExpect(jsonPath("$.totalElementos").value(1))
+                .andExpect(jsonPath("$.contenido[0].medalla").value("BRONCE"))
+                .andExpect(jsonPath("$.contenido[0].numero").value(10)); // al buscar conserva su número
+        // En la segunda página la numeración sigue
+        mockMvc.perform(get("/api/clientes").param("tamano", "5").param("pagina", "1"))
+                .andExpect(jsonPath("$.contenido[0].nombre").value("Botica 06"))
+                .andExpect(jsonPath("$.contenido[0].numero").value(6));
 
         // Mejores clientes del resumen, con su medalla
         mockMvc.perform(get("/api/resumen/detalles").param("periodo", "ANIO"))
