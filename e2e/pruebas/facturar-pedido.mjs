@@ -1,6 +1,8 @@
-// Facturar un pedido despachado en un iPhone emulado, con un SUNAT de mentira en esta computadora (puerto 8099).
+// Facturar un pedido despachado en un iPhone emulado, con un SUNAT de mentira en esta computadora (puerto 8099);
+// anular la factura con una nota de crédito, facturar de nuevo y descargar el .zip de Facturas.
 // La app debe estar en modo PRUEBAS y apuntar a él: SUNAT_AMBIENTE=PRUEBAS y
 // SUNAT_URL_ENVIO=http://localhost:8099/envio. Si la facturación está apagada, solo revisa que no se vea nada.
+import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -123,6 +125,11 @@ export default async function prueba(navegador) {
     await p.goto(`${BASE}/configuracion`)
     await p.getByRole('heading', { name: 'Logo' }).waitFor()
     if (await p.getByRole('heading', { name: 'Facturación' }).count()) throw new Error('no debería verse Facturación')
+    await p.getByRole('button', { name: 'Abrir el menú' }).click()
+    await p.getByRole('dialog', { name: 'Menú' }).getByRole('link', { name: /Cobranzas/ }).waitFor()
+    if (await p.getByRole('dialog', { name: 'Menú' }).getByRole('link', { name: /Facturas/ }).count()) {
+      throw new Error('el menú no debería tener Facturas')
+    }
     ok('facturación apagada: no se ve nada (para probar todo: SUNAT_AMBIENTE=PRUEBAS)')
     return
   }
@@ -197,9 +204,87 @@ export default async function prueba(navegador) {
     await p.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click()
     ok('"Ver factura" muestra el PDF')
 
+    // ---------------------------------------------------------------- Anular
     await p.getByRole('button', { name: 'Corregir' }).click()
-    await p.getByText(`ya tiene la factura ${numero}`).waitFor()
-    ok('un pedido facturado ya no se corrige')
+    let hoja = p.getByRole('dialog', { name: 'Esta nota ya tiene factura' })
+    await hoja.getByText(`Se anula la factura ${numero}`).waitFor()
+    const motivo = await hoja.getByLabel('Motivo (sale en la nota de crédito)').inputValue()
+    if (motivo !== 'Corrección de la nota de pedido') throw new Error(`motivo propuesto: ${motivo}`)
+    await foto('corregir-facturada')
+    await hoja.getByRole('button', { name: 'Cancelar' }).click()
+    await hoja.waitFor({ state: 'detached' })
+    ok('Corregir una nota facturada propone anular la factura primero')
+
+    await p.getByRole('button', { name: 'Anular', exact: true }).click()
+    hoja = p.getByRole('dialog', { name: `Anular la factura ${numero}` })
+    await hoja.getByLabel('Motivo (sale en la nota de crédito)').fill('El cliente devolvió el pedido')
+    await foto('anular')
+    await hoja.getByRole('button', { name: 'Emitir nota de crédito' }).click()
+    await p.getByText('Anulada', { exact: true }).waitFor()
+    const notaCredito = await p.getByText(/^FC02-\d{6}$/).textContent()
+    await p.getByText('El cliente devolvió el pedido').waitFor()
+    if (sunat.recibidos.length !== 3) throw new Error(`SUNAT debió recibir 3 envíos: ${sunat.recibidos.length}`)
+    if (!sunat.recibidos[2].includes('-07-FC02-')) throw new Error('el tercer envío debió ser la nota de crédito')
+    await foto('anulada')
+    ok(`"Anular" emite la nota de crédito ${notaCredito}: la factura queda anulada`)
+
+    await p.getByRole('button', { name: 'Ver nota de crédito' }).click()
+    await p.getByRole('dialog').locator('canvas').first().waitFor()
+    await p.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click()
+    ok('"Ver nota de crédito" muestra su PDF')
+
+    await p.getByRole('button', { name: 'Facturar de nuevo' }).click()
+    await p.getByRole('button', { name: 'Emitir factura' }).click()
+    await p.getByRole('button', { name: 'Anular', exact: true }).waitFor()
+    const nueva = await p.getByText(/^F002-\d{6}$/).textContent()
+    if (nueva === numero) throw new Error('debió salir otra factura')
+    ok(`"Facturar de nuevo" emite otra factura: ${nueva}`)
+
+    // "Anular y corregir": la nota de crédito y, si SUNAT la acepta, la corrección
+    const otro = await despachado('NOTA')
+    const propuesta = await api(`/api/facturacion/pedidos/${otro.id}`)
+    const { tipo, documento, nombre, direccion, vence, total } = propuesta
+    await api(`/api/facturacion/pedidos/${otro.id}`, 'POST', { tipo, documento, nombre, direccion, vence, total })
+    await p.goto(`${BASE}/pedidos/${otro.id}`)
+    await p.getByRole('button', { name: 'Corregir' }).click()
+    await p.getByRole('dialog', { name: 'Esta nota ya tiene factura' }).getByRole('button', { name: 'Anular y corregir' }).click()
+    await p.getByRole('heading', { name: /^Corregir/ }).waitFor()
+    ok('"Anular y corregir" anula la factura y abre la corrección')
+
+    // ---------------------------------------------------------------- Facturas
+    await p.goto(`${BASE}/`)
+    await p.getByRole('button', { name: 'Abrir el menú' }).click()
+    await p.getByRole('dialog', { name: 'Menú' }).getByRole('link', { name: /Facturas/ }).click()
+    await p.getByRole('tab', { name: 'Este mes', selected: true }).waitFor()
+    await p.getByPlaceholder('Buscar cliente, RUC o número').fill(ruc)
+    const filas = p.locator('a[href*="desde=facturas"]')
+    await p.waitForFunction(() => document.querySelectorAll('a[href*="desde=facturas"]').length === 5)
+    await filas.filter({ hasText: notaCredito }).getByText(`anula ${numero}`).waitFor()
+    await filas.filter({ hasText: notaCredito }).getByText(/^−S\/ /).waitFor()
+    await filas.filter({ has: p.getByText(numero, { exact: true }) }).getByText('Anulada').waitFor()
+    // Lo facturado al cliente: solo la factura nueva (las anuladas se restan con su nota de crédito)
+    const vigente = (await api(`/api/pedidos/${pedido.id}`)).facturacion.comprobante.total
+    const facturado = 'S/ ' + vigente.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    await p.getByText('Facturado', { exact: true }).locator('..').getByText(facturado, { exact: true }).waitFor()
+    await foto('lista')
+    ok(`Facturas lista las 5 del cliente y lo facturado (${facturado}) ya descuenta las notas de crédito`)
+
+    await p.getByRole('button', { name: 'Descargar', exact: true }).click()
+    hoja = p.getByRole('dialog', { name: /^Descargar / })
+    await hoja.getByText('Registro de ventas.xlsx').waitFor()
+    await foto('descargar')
+    const [descarga] = await Promise.all([
+      p.waitForEvent('download'),
+      hoja.getByRole('button', { name: 'Descargar', exact: true }).click(),
+    ])
+    if (!/^facturas-.+\.zip$/.test(descarga.suggestedFilename())) throw new Error(descarga.suggestedFilename())
+    const destino = path.join(DIR, 'facturas.zip')
+    await descarga.saveAs(destino)
+    const contenido = fs.readFileSync(destino).toString('latin1')
+    for (const parte of ['Registro de ventas.xlsx', `PDF/20000000001-07-${notaCredito}.pdf`, `XML/20000000001-01-${numero}.xml`, 'Constancias/R-']) {
+      if (!contenido.includes(parte)) throw new Error(`el .zip no tiene ${parte}`)
+    }
+    ok(`"Descargar" baja ${descarga.suggestedFilename()} con el registro de ventas, PDF, XML y constancias`)
 
     await p.goto(`${BASE}/pedidos/${(await despachado('NOTA')).id}/facturar`)
     await p.getByText('BOTICA EL EJEMPLO S.A.C.').waitFor()
