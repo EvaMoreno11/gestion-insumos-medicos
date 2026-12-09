@@ -45,6 +45,11 @@ public final class EstiloPdf {
     private static final float LINEA = 0.8f;
     private static final float LINEA_RAYA = 0.5f;
     private static final float RADIO = 8f;
+    private static final float MARGEN = 28f; // a la izquierda y a la derecha de la hoja
+
+    // Espacio entre el texto de una fila y sus líneas
+    private static final float ARRIBA = 2.6f;
+    private static final float ABAJO = 4.6f;
 
     // Tamaño máximo del logo en la hoja: unos 4.7 x 2 cm
     private static final float LOGO_ANCHO = 134f;
@@ -62,14 +67,43 @@ public final class EstiloPdf {
     }
 
     /** Documento A4 con el número de página al pie. Hay que abrirlo y cerrarlo. */
-    public static Document documento(OutputStream salida) {
-        Document documento = new Document(PageSize.A4, 28, 28, 32, 40);
-        PdfWriter.getInstance(documento, salida);
-        HeaderFooter pie = new HeaderFooter(new Phrase("Página ", PIE), true);
-        pie.setAlignment(Element.ALIGN_CENTER);
-        pie.setBorder(Rectangle.NO_BORDER);
-        documento.setFooter(pie);
-        return documento;
+    public static final class Hojas extends Document {
+
+        private final PdfWriter escritor;
+
+        private Hojas(OutputStream salida) {
+            super(PageSize.A4, MARGEN, MARGEN, 32, 40);
+            escritor = PdfWriter.getInstance(this, salida);
+            HeaderFooter pie = new HeaderFooter(new Phrase("Página ", PIE), true);
+            pie.setAlignment(Element.ALIGN_CENTER);
+            pie.setBorder(Rectangle.NO_BORDER);
+            setFooter(pie);
+        }
+
+        /** Número de la hoja en la que se está dibujando. */
+        public int actual() {
+            return escritor.getPageNumber();
+        }
+    }
+
+    public static Hojas documento(OutputStream salida) {
+        return new Hojas(salida);
+    }
+
+    /** Espacio en blanco que ocupa lo mismo que esas tablas: para medir sin dibujarlas (el logo es lo que más tarda). */
+    public static PdfPTable espacio(List<PdfPTable> tablas) {
+        float alto = 0;
+        for (PdfPTable tabla : tablas) {
+            tabla.setTotalWidth(PageSize.A4.getWidth() - 2 * MARGEN);
+            alto += tabla.getTotalHeight() + tabla.spacingAfter();
+        }
+        PdfPCell celda = new PdfPCell();
+        celda.setBorder(Rectangle.NO_BORDER);
+        celda.setFixedHeight(alto);
+        PdfPTable espacio = new PdfPTable(1);
+        espacio.setWidthPercentage(100);
+        espacio.addCell(celda);
+        return espacio;
     }
 
     /**
@@ -181,10 +215,22 @@ public final class EstiloPdf {
         celda.setVerticalAlignment(Element.ALIGN_MIDDLE);
         celda.setBorder(Rectangle.NO_BORDER);
         celda.setPadding(3.5f);
-        celda.setPaddingTop(2.6f);
-        celda.setPaddingBottom(4.6f);
+        celda.setPaddingTop(ARRIBA);
+        celda.setPaddingBottom(ABAJO);
         celda.setLeading(0f, 1.15f); // interlineado cuando el texto ocupa dos renglones
         return celda;
+    }
+
+    /** Junta las filas de la tabla: cada una mide esos puntos menos, con la misma letra. Los títulos no cambian. */
+    public static void juntarFilas(PdfPTable tabla, float puntos) {
+        for (int f = tabla.getHeaderRows(); f < tabla.size(); f++) {
+            for (PdfPCell celda : tabla.getRow(f).getCells()) {
+                if (celda != null) { // es null donde otra celda ocupa varias columnas
+                    celda.setPaddingTop(ARRIBA - puntos * 0.4f);
+                    celda.setPaddingBottom(ABAJO - puntos * 0.6f);
+                }
+            }
+        }
     }
 
     private static Image imagen(byte[] png) {
