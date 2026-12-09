@@ -365,12 +365,15 @@ erDiagram
 erDiagram
     PEDIDO ||--o{ COMPROBANTE : "se factura en"
     COMPROBANTE ||--|{ COMPROBANTE_ITEM : tiene
+    COMPROBANTE |o--o{ COMPROBANTE : "se anula con (nota de crédito)"
     FACTURACION {
         varchar ruc
         varchar razon_social
         varchar descripcion "solo sale en la factura"
         varchar serie_factura "F002"
         varchar serie_boleta "B002"
+        varchar serie_nota_factura "FC02"
+        varchar serie_nota_boleta "BC02"
     }
     CUENTA_BANCARIA {
         varchar banco
@@ -380,7 +383,7 @@ erDiagram
     }
     COMPROBANTE {
         varchar ambiente "PRUEBAS o PRODUCCION"
-        varchar tipo "FACTURA o BOLETA"
+        varchar tipo "FACTURA, BOLETA o NOTA_CREDITO"
         varchar serie
         int numero "único por ambiente y serie"
         date vence "NULL = al contado"
@@ -391,6 +394,9 @@ erDiagram
         varchar estado "POR_ENVIAR, ACEPTADO o RECHAZADO"
         bytea xml "firmado"
         bytea constancia "CDR de SUNAT"
+        bigint modifica_id FK "nota de crédito: lo que anula"
+        varchar motivo "nota de crédito: por qué"
+        bigint anulado_por FK "la nota de crédito aceptada que lo anula"
     }
     COMPROBANTE_ITEM {
         varchar descripcion "con LOTE y VCTO"
@@ -408,7 +414,11 @@ La app emite directo a SUNAT, sin intermediarios: arma el XML (UBL 2.1), lo firm
 - **Montos.** Los precios incluyen IGV (18 %). El valor de venta y el IGV se calculan del total, redondeados para que siempre sumen exacto. Las unidades que SUNAT no conoce se envían como `NIU` (unidad).
 - **Emitir y enviar son dos pasos.** Emitir guarda el comprobante firmado (`POR_ENVIAR`) en una transacción que bloquea el pedido, así dos toques seguidos no sacan dos facturas. Después se envía. Si SUNAT no responde, queda por enviar y la app reintenta sola (a los 1, 2, 5, 15 y 30 minutos, y después cada hora; también un minuto después de arrancar), o se envía con "Enviar ahora". Lo pendiente se busca en la base solo cuando hay algo que reintentar, para que Neon pueda dormir. Si SUNAT ya lo había recibido, la app pide su constancia en vez de mandarlo otra vez.
 - **Respuesta.** Aceptado (con o sin observaciones) o rechazado, con el mensaje de SUNAT. Un rechazado no tiene valor: el pedido se puede facturar de nuevo con otro número.
-- **Una nota facturada ya no se corrige** ni se le une un saldo, porque la factura dejaría de coincidir. Para eso hará falta una nota de crédito (siguiente etapa).
+- **Una nota facturada ya no se corrige** ni se le une un saldo, porque la factura dejaría de coincidir. Para corregirla, primero se anula la factura.
+- **Anular es emitir una nota de crédito** (tipo 07, motivo 01 "Anulación de la operación") por el total, con las mismas líneas, el motivo que se escribe y la referencia a la factura o boleta. Va en su propia serie: `FC02` para facturas y `BC02` para boletas (se cambian en Configuración y deben ser distintas de las de facturas y boletas). Solo se anula lo que SUNAT ya aceptó, una sola vez: un índice único impide dos notas de crédito vigentes para el mismo comprobante, aunque se toque dos veces a la vez.
+- **Anulada recién cuando SUNAT acepta.** Mientras la nota de crédito está por enviar, la factura sigue valiendo y la nota de pedido sigue sin poder corregirse. Al aceptarla, la factura queda marcada `anulado_por` en la misma sentencia que guarda la respuesta; desde ahí la nota de pedido se corrige y se factura de nuevo con otro número. Si SUNAT rechaza la nota de crédito, no vale y se puede emitir otra.
+- **Corregir una nota facturada** propone hacer todo de una vez ("Anular y corregir"): emite la nota de crédito y, si SUNAT la acepta, abre la corrección. No hay notas de crédito parciales: la nota de pedido y su factura siempre coinciden.
+- **Facturas** (en el menú, solo con la facturación encendida): lo emitido en el mes, el mes pasado o entre dos fechas, del ambiente actual, con lo facturado y su IGV (las notas de crédito restan y los rechazados no cuentan). Busca por cliente, RUC o DNI, o por número (`F002-12`). "Descargar" arma un .zip para el contador con el registro de ventas en Excel y el PDF, el XML firmado y la constancia de SUNAT de cada comprobante; se escribe directo en la respuesta, uno por uno, para no ocupar memoria.
 - **El PDF** se genera al abrirlo, con el QR y el código hash que pide SUNAT, el monto en letras, las cuotas si es a crédito y las cuentas bancarias con el logo de cada banco.
 
 ## Fase 5: Inicio de sesión
