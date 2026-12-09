@@ -21,6 +21,7 @@ import com.evamoreno.inventario.cliente.Cliente;
 import com.evamoreno.inventario.cliente.ClienteRepository;
 import com.evamoreno.inventario.common.ConflictoException;
 import com.evamoreno.inventario.common.RecursoNoEncontradoException;
+import com.evamoreno.inventario.negocio.LogoService;
 import com.evamoreno.inventario.negocio.NegocioDto;
 import com.evamoreno.inventario.negocio.NegocioService;
 import com.evamoreno.inventario.pedido.PreciosEspeciales;
@@ -49,15 +50,17 @@ public class ExportacionService {
     private final LoteRepository lotes;
     private final ClienteRepository clientes;
     private final NegocioService negocio;
+    private final LogoService logo;
     private final StockService stock;
     private final PreciosEspeciales preciosEspeciales;
 
     public ExportacionService(ProductoRepository productos, LoteRepository lotes, ClienteRepository clientes,
-            NegocioService negocio, StockService stock, PreciosEspeciales preciosEspeciales) {
+            NegocioService negocio, LogoService logo, StockService stock, PreciosEspeciales preciosEspeciales) {
         this.productos = productos;
         this.lotes = lotes;
         this.clientes = clientes;
         this.negocio = negocio;
+        this.logo = logo;
         this.stock = stock;
         this.preciosEspeciales = preciosEspeciales;
     }
@@ -134,17 +137,7 @@ public class ExportacionService {
         NegocioDto datos = negocio.obtener();
         LocalDate hoy = stock.hoy();
         String archivo = (cliente == null ? "catalogo-" : "lista-de-precios-") + hoy;
-        return new Catalogo(datos.nombre(), contacto(datos), cliente == null ? null : cliente.getNombre(), hoy,
-                grupos, archivo);
-    }
-
-    /** "Av. Principal 123 · Tel. 987 654 321" (solo lo que exista). */
-    private static String contacto(NegocioDto datos) {
-        String telefono = datos.telefono() == null || datos.telefono().isBlank() ? null : "Tel. " + datos.telefono();
-        String direccion = datos.direccion() == null || datos.direccion().isBlank() ? null : datos.direccion();
-        if (direccion == null) {
-            return telefono == null ? "" : telefono;
-        }
-        return telefono == null ? direccion : direccion + " · " + telefono;
+        return new Catalogo(logo.obtener(), datos.nombre(), datos.direccion(), datos.telefono(),
+                cliente == null ? null : cliente.getNombre(), hoy, grupos, archivo);
     }
 }

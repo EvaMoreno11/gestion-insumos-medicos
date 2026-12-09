@@ -3,7 +3,6 @@ package com.evamoreno.inventario.catalogo;
 import java.math.BigDecimal;
 
 import org.apache.poi.ss.usermodel.BorderStyle;
-import org.apache.poi.ss.usermodel.FillPatternType;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.PrintSetup;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
@@ -16,13 +15,16 @@ import org.apache.poi.xssf.usermodel.XSSFRow;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
-/** Una hoja de Excel con tabla: títulos en azul, filtros, primera fila fija y lista para imprimir en A4. */
+import com.evamoreno.inventario.common.RenglonesExcel;
+
+/**
+ * Una hoja de Excel con tabla: en blanco y negro con líneas finas (como los PDF), filtros, primera fila fija y lista
+ * para imprimir en A4.
+ */
 final class HojaExcel {
 
-    private static final byte[] AZUL = { 0x1F, 0x4E, 0x79 };
-    private static final byte[] GRIS_CLARO = { (byte) 0xF2, (byte) 0xF2, (byte) 0xF2 };
-    private static final byte[] GRIS_BORDE = { (byte) 0xA6, (byte) 0xA6, (byte) 0xA6 };
-    private static final byte[] BLANCO = { (byte) 0xFF, (byte) 0xFF, (byte) 0xFF };
+    private static final byte[] NEGRO = { 0, 0, 0 };
+    private static final byte[] RAYA = { (byte) 0xCC, (byte) 0xCC, (byte) 0xCC };
 
     final XSSFSheet hoja;
     final XSSFCellStyle texto;
@@ -37,24 +39,25 @@ final class HojaExcel {
     HojaExcel(XSSFWorkbook libro, String nombre) {
         this.libro = libro;
         this.hoja = libro.createSheet(nombre);
-        XSSFFont normal = fuente(10, false, null);
-        texto = estilo(normal, HorizontalAlignment.LEFT, null);
+        hoja.setDisplayGridlines(false);
+        XSSFFont normal = fuente(10, false);
+        texto = estilo(normal, HorizontalAlignment.LEFT, RAYA);
         texto.setWrapText(true);
-        numero = estilo(normal, HorizontalAlignment.CENTER, null);
-        dinero = estilo(normal, HorizontalAlignment.RIGHT, null);
+        numero = estilo(normal, HorizontalAlignment.CENTER, RAYA);
+        dinero = estilo(normal, HorizontalAlignment.RIGHT, RAYA);
         dinero.setDataFormat(libro.createDataFormat().getFormat("#,##0.00"));
-        titulo = estilo(fuente(9, true, BLANCO), HorizontalAlignment.CENTER, AZUL);
+        titulo = estilo(fuente(9, true), HorizontalAlignment.CENTER, NEGRO);
         titulo.setWrapText(true);
-        grupo = estilo(fuente(10.5, true, null), HorizontalAlignment.LEFT, GRIS_CLARO);
+        grupo = estilo(fuente(10.5, true), HorizontalAlignment.LEFT, NEGRO);
         negrita = libro.createCellStyle();
-        negrita.setFont(fuente(10.5, true, null));
+        negrita.setFont(fuente(10.5, true));
     }
 
     /** Encabezado libre (sin bordes) arriba de la tabla. */
     void lineaSuelta(String valor, double tamano, boolean enNegrita) {
         XSSFRow fila = hoja.createRow(filaActual++);
         XSSFCellStyle estilo = libro.createCellStyle();
-        estilo.setFont(fuente(tamano, enNegrita, enNegrita ? AZUL : null));
+        estilo.setFont(fuente(tamano, enNegrita));
         XSSFCell celda = fila.createCell(0);
         celda.setCellStyle(estilo);
         celda.setCellValue(valor == null ? "" : valor);
@@ -107,6 +110,10 @@ final class HojaExcel {
         celda.setCellStyle(estilo);
         if (valor != null && !valor.isBlank()) {
             celda.setCellValue(valor);
+            if (estilo.getWrapText()) { // la fila crece si el texto ocupa más de un renglón
+                int renglones = RenglonesExcel.contar(valor, fila.getSheet().getColumnWidth(columna) / 256.0);
+                fila.setHeightInPoints(Math.max(fila.getHeightInPoints(), 7 + 13 * renglones));
+            }
         }
     }
 
@@ -139,35 +146,28 @@ final class HojaExcel {
         return filaActual;
     }
 
-    private XSSFFont fuente(double tamano, boolean enNegrita, byte[] color) {
+    private XSSFFont fuente(double tamano, boolean enNegrita) {
         XSSFFont fuente = libro.createFont();
         fuente.setFontName("Arial");
         fuente.setFontHeight(tamano);
         fuente.setBold(enNegrita);
-        if (color != null) {
-            fuente.setColor(new XSSFColor(color, null));
-        }
         return fuente;
     }
 
-    private XSSFCellStyle estilo(XSSFFont fuente, HorizontalAlignment alineacion, byte[] fondo) {
+    /** Líneas negras entre columnas; arriba y abajo, del color indicado (negro en los títulos, gris entre filas). */
+    private XSSFCellStyle estilo(XSSFFont fuente, HorizontalAlignment alineacion, byte[] horizontal) {
         XSSFCellStyle estilo = libro.createCellStyle();
         estilo.setFont(fuente);
         estilo.setAlignment(alineacion);
         estilo.setVerticalAlignment(VerticalAlignment.CENTER);
-        if (fondo != null) {
-            estilo.setFillForegroundColor(new XSSFColor(fondo, null));
-            estilo.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-        }
-        XSSFColor gris = new XSSFColor(GRIS_BORDE, null);
         estilo.setBorderTop(BorderStyle.THIN);
         estilo.setBorderBottom(BorderStyle.THIN);
         estilo.setBorderLeft(BorderStyle.THIN);
         estilo.setBorderRight(BorderStyle.THIN);
-        estilo.setTopBorderColor(gris);
-        estilo.setBottomBorderColor(gris);
-        estilo.setLeftBorderColor(gris);
-        estilo.setRightBorderColor(gris);
+        estilo.setTopBorderColor(new XSSFColor(horizontal, null));
+        estilo.setBottomBorderColor(new XSSFColor(horizontal, null));
+        estilo.setLeftBorderColor(new XSSFColor(NEGRO, null));
+        estilo.setRightBorderColor(new XSSFColor(NEGRO, null));
         return estilo;
     }
 }

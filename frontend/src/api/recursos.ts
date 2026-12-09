@@ -302,6 +302,17 @@ export const sesion = {
 export const negocio = {
   obtener: () => api<Negocio>('/api/negocio'),
   guardar: (datos: Negocio) => api<Negocio>('/api/negocio', { metodo: 'PUT', cuerpo: datos }),
+  /** El logo en PNG; null si no hay */
+  logo: async () => {
+    const imagen = await descargar('/api/negocio/logo')
+    return imagen.size > 0 ? imagen : null
+  },
+  subirLogo: (archivo: File) => {
+    const formulario = new FormData()
+    formulario.append('archivo', archivo)
+    return api<void>('/api/negocio/logo', { metodo: 'POST', formulario })
+  },
+  quitarLogo: () => api<void>('/api/negocio/logo', { metodo: 'DELETE' }),
 }
 
 export const proveedores = {

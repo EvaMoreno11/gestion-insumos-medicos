@@ -98,6 +98,8 @@ export default function Configuracion() {
             </form>
           </Tarjeta>
 
+          <Logo />
+
           <Tarjeta>
             <h2 className="font-semibold">Numeración de la nota de pedido</h2>
             <p className="mb-3 text-sm text-slate-500">
@@ -170,6 +172,94 @@ export default function Configuracion() {
         </div>
       )}
     </Pantalla>
+  )
+}
+
+/** Logo que sale en los PDF. Se ve sobre blanco, como en la hoja, también en modo oscuro. */
+function Logo() {
+  const [imagen, setImagen] = useState<string | null>(null)
+  const [vuelta, setVuelta] = useState(0)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let direccion: string | null = null
+    let vigente = true
+    negocio
+      .logo()
+      .then((logo) => {
+        if (vigente) {
+          direccion = logo && URL.createObjectURL(logo)
+          setImagen(direccion)
+        }
+      })
+      .catch((e: unknown) => setError(mensajeDe(e)))
+    return () => {
+      vigente = false
+      if (direccion) {
+        URL.revokeObjectURL(direccion)
+      }
+    }
+  }, [vuelta])
+
+  async function cambiar(accion: () => Promise<void>) {
+    setOcupado(true)
+    setError(null)
+    try {
+      await accion()
+      setVuelta((v) => v + 1)
+    } catch (e) {
+      setError(mensajeDe(e))
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  return (
+    <Tarjeta className="space-y-3">
+      <div>
+        <h2 className="font-semibold">Logo</h2>
+        <p className="text-sm text-slate-500">Sale en el PDF de la nota de pedido, la cotización y el catálogo.</p>
+      </div>
+      {error && <Aviso tipo="error">{error}</Aviso>}
+      {imagen && (
+        <div className="flex justify-center rounded-xl border border-slate-200 bg-blanco p-3">
+          <img src={imagen} alt="Logo del negocio" className="max-h-28 max-w-full" />
+        </div>
+      )}
+      <label className="block">
+        <span className="mb-1 block text-sm font-medium text-slate-700">
+          {ocupado ? 'Guardando…' : imagen ? 'Cambiar logo (PNG o JPG)' : 'Subir logo (PNG o JPG)'}
+        </span>
+        <input
+          type="file"
+          accept="image/png,image/jpeg"
+          disabled={ocupado}
+          onChange={(e) => {
+            const archivo = e.target.files?.[0]
+            e.target.value = '' // para poder elegir otra vez el mismo archivo
+            if (archivo) {
+              void cambiar(() => negocio.subirLogo(archivo))
+            }
+          }}
+          className="block w-full text-sm file:mr-3 file:min-h-11 file:rounded-xl file:border-0 file:bg-marca-claro file:px-4 file:font-semibold file:text-marca"
+        />
+      </label>
+      {imagen && (
+        <Boton
+          variante="secundario"
+          ancho
+          disabled={ocupado}
+          onClick={() => {
+            if (window.confirm('¿Quitar el logo de los documentos?')) {
+              void cambiar(negocio.quitarLogo)
+            }
+          }}
+        >
+          Quitar logo
+        </Boton>
+      )}
+    </Tarjeta>
   )
 }
 

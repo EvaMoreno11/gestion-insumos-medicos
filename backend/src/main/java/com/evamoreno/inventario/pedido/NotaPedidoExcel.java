@@ -5,15 +5,17 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.poi.ss.usermodel.BorderStyle;
-import org.apache.poi.ss.usermodel.FillPatternType;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.PageMargin;
 import org.apache.poi.ss.usermodel.PrintSetup;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.RegionUtil;
 import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFCellStyle;
 import org.apache.poi.xssf.usermodel.XSSFColor;
@@ -23,8 +25,11 @@ import org.apache.poi.xssf.usermodel.XSSFRow;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
+import com.evamoreno.inventario.common.RenglonesExcel;
+
 /**
- * Dibuja la nota de pedido en Excel (.xlsx) con Apache POI, lista para imprimir en A4.
+ * Dibuja la nota de pedido en Excel (.xlsx) con Apache POI, lista para imprimir en A4. Va en blanco y negro y con
+ * líneas finas, como el PDF (pero sin logo y con las esquinas rectas).
  * Si es "Solo tabla", la hoja tiene únicamente la tabla de productos con el total.
  * Antes del lote y del vencimiento van las celdas "LOTE:" y "VCTO:": al copiar la fila para facturar en
  * MiFact (descripción, presentación, laboratorio, lote y vencimiento) se copian también esas palabras.
@@ -34,11 +39,8 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 final class NotaPedidoExcel {
 
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-    private static final byte[] AZUL = { 0x1F, 0x4E, 0x79 };
-    private static final byte[] GRIS_CLARO = { (byte) 0xF2, (byte) 0xF2, (byte) 0xF2 };
-    private static final byte[] GRIS_BORDE = { (byte) 0xA6, (byte) 0xA6, (byte) 0xA6 };
-    private static final byte[] GRIS_TEXTO = { 0x59, 0x59, 0x59 };
-    private static final byte[] BLANCO = { (byte) 0xFF, (byte) 0xFF, (byte) 0xFF };
+    private static final byte[] NEGRO = { 0, 0, 0 };
+    private static final byte[] RAYA = { (byte) 0xCC, (byte) 0xCC, (byte) 0xCC };
 
     // N° | Descripción | Presentación | Laboratorio | "LOTE:" | Lote | "VCTO:" | F.V. | Cant. | Precio | Total
     // Total con espacio para montos de hasta 6 cifras: en Excel un número que no cabe se ve como "#####"
@@ -47,12 +49,13 @@ final class NotaPedidoExcel {
             "CANT.", "PRECIO\n(inc. IGV)", "TOTAL\n(inc. IGV)" };
     private static final int ULTIMA_COLUMNA = 10; // Total
     private static final int FILA_TITULOS_NOTA = 8; // fila 9 de Excel, debajo del encabezado
-    private static final float ALTO_FILA = 30f;
 
     private final XSSFWorkbook libro = new XSSFWorkbook();
     private final XSSFSheet hoja;
     /** Fila donde empieza la tabla: debajo del encabezado, o la primera si es "Solo tabla". */
     private final int filaTitulos;
+    /** Estilos de la tabla, para no crear uno por celda. */
+    private final Map<String, XSSFCellStyle> estilos = new HashMap<>();
 
     private NotaPedidoExcel(boolean soloTabla) {
         hoja = libro.createSheet(soloTabla ? "Pedido" : "Nota de pedido");
@@ -95,35 +98,34 @@ final class NotaPedidoExcel {
         hoja.addMergedRegion(new CellRangeAddress(0, 0, 8, ULTIMA_COLUMNA));
         hoja.addMergedRegion(new CellRangeAddress(1, 1, 8, ULTIMA_COLUMNA));
 
-        celda(fila1, 0, nota.negocio(), estilo(fuente(15, true, AZUL), HorizontalAlignment.LEFT, null, false));
-        celda(fila2, 0, nota.negocioContacto(), estilo(fuente(10, false, GRIS_TEXTO), HorizontalAlignment.LEFT, null, false));
-
-        XSSFCellStyle titulo = estilo(fuente(12, true, BLANCO), HorizontalAlignment.CENTER, AZUL, true);
-        XSSFCellStyle numero = estilo(fuente(12, true, null), HorizontalAlignment.CENTER, null, true);
-        for (int c = 8; c <= ULTIMA_COLUMNA; c++) {
-            celda(fila1, c, c == 8 ? "NOTA DE PEDIDO" : null, titulo);
-            celda(fila2, c, c == 8 ? (nota.esBorrador() ? "BORRADOR" : "N° " + nota.numero()) : null, numero);
-        }
+        celda(fila1, 0, nota.negocio(), estilo(fuente(15, true), HorizontalAlignment.LEFT));
+        celda(fila2, 0, nota.negocioContacto(), estilo(fuente(10, false), HorizontalAlignment.LEFT));
+        XSSFCellStyle titulo = estilo(fuente(12, true), HorizontalAlignment.CENTER);
+        celda(fila1, 8, "NOTA DE PEDIDO", titulo);
+        celda(fila2, 8, nota.esBorrador() ? "BORRADOR" : "N° " + nota.numero(), titulo);
+        recuadro(new CellRangeAddress(0, 1, 8, ULTIMA_COLUMNA));
     }
 
     private void datosDelCliente(NotaPedido nota) {
         String[][] izquierda = {
-                { "Cliente:", nota.cliente() },
-                { "Local:", nota.local() },
-                { "Punto de llegada:", nota.puntoLlegada() },
-                { "Punto de partida:", nota.negocioDireccion() },
+                { "Cliente", nota.cliente() },
+                { "Local", nota.local() },
+                { "Punto de llegada", nota.puntoLlegada() },
+                { "Punto de partida", nota.negocioDireccion() },
         };
         String[][] derecha = {
-                { "Fecha:", nota.fecha().format(FECHA) },
+                { "Fecha", nota.fecha().format(FECHA) },
                 { nota.etiquetaDocumento(), nota.clienteDocumento() },
-                { "Contacto:", nota.contacto() },
+                { "Contacto", nota.contacto() },
         };
         // No se muestran renglones vacíos (p. ej. "Local" si el cliente tiene uno solo). Son 4 renglones como
         // máximo (filas 4 a 7 de Excel), así la tabla siempre empieza en la misma fila.
         List<String[]> deLaIzquierda = conValor(izquierda);
         List<String[]> deLaDerecha = conValor(derecha);
-        XSSFCellStyle estilo = estilo(fuente(10.5, false, null), HorizontalAlignment.LEFT, null, false);
-        for (int i = 0; i < Math.max(deLaIzquierda.size(), deLaDerecha.size()); i++) {
+        XSSFCellStyle estilo = estilo(fuente(10.5, false), HorizontalAlignment.LEFT);
+        estilo.setShrinkToFit(true); // una dirección larga se achica en vez de cortarse
+        int renglones = Math.max(deLaIzquierda.size(), deLaDerecha.size());
+        for (int i = 0; i < renglones; i++) {
             int r = 3 + i;
             XSSFRow fila = fila(r, 19);
             if (i < deLaIzquierda.size()) {
@@ -135,6 +137,7 @@ final class NotaPedidoExcel {
                 etiquetaYValor(fila, 4, deLaDerecha.get(i)[0], deLaDerecha.get(i)[1], estilo);
             }
         }
+        recuadro(new CellRangeAddress(3, 2 + renglones, 0, ULTIMA_COLUMNA));
     }
 
     private static List<String[]> conValor(String[][] pares) {
@@ -144,65 +147,48 @@ final class NotaPedidoExcel {
     /** @return índice de la última fila usada */
     private int tabla(NotaPedido nota) {
         XSSFRow titulos = fila(filaTitulos, 30);
-        XSSFCellStyle estiloTitulo = estilo(fuente(8.5, true, BLANCO), HorizontalAlignment.CENTER, AZUL, true);
-        estiloTitulo.setWrapText(true);
         for (int c = 0; c < TITULOS.length; c++) {
-            celda(titulos, c, TITULOS[c], estiloTitulo);
+            celda(titulos, c, TITULOS[c], deLaTabla(c, true, true));
         }
         hoja.addMergedRegion(new CellRangeAddress(filaTitulos, filaTitulos, 4, 5));
         hoja.addMergedRegion(new CellRangeAddress(filaTitulos, filaTitulos, 6, 7));
 
-        XSSFFont normal = fuente(10, false, null);
-        XSSFCellStyle centro = estilo(normal, HorizontalAlignment.CENTER, null, true);
-        XSSFCellStyle texto = estilo(normal, HorizontalAlignment.LEFT, null, true);
-        texto.setWrapText(true);
-        XSSFCellStyle dinero = estilo(normal, HorizontalAlignment.RIGHT, null, true);
-        dinero.setDataFormat(libro.createDataFormat().getFormat("#,##0.00"));
-
         int r = filaTitulos;
+        int ultima = filaTitulos + nota.filas().size();
         for (NotaPedido.Fila f : nota.filas()) {
-            XSSFRow fila = fila(++r, ALTO_FILA);
-            XSSFCell numero = fila.createCell(0);
-            numero.setCellStyle(centro);
-            if (f.numero() != null) {
-                numero.setCellValue(f.numero());
+            XSSFRow fila = fila(++r, alto(f));
+            for (int c = 0; c <= ULTIMA_COLUMNA; c++) {
+                fila.createCell(c).setCellStyle(deLaTabla(c, false, r == ultima));
             }
-            celda(fila, 1, f.descripcion(), texto);
-            celda(fila, 2, f.presentacion(), texto);
-            celda(fila, 3, f.laboratorio(), texto);
+            if (f.numero() != null) {
+                fila.getCell(0).setCellValue(f.numero());
+            }
+            valor(fila, 1, f.descripcion());
+            valor(fila, 2, f.presentacion());
+            valor(fila, 3, f.laboratorio());
             // Sin lote o sin vencimiento, la palabra tampoco va (no queda un "LOTE:" suelto)
-            celda(fila, 4, tiene(f.lote()) ? "LOTE:" : null, centro);
-            celda(fila, 5, f.lote(), centro);
-            celda(fila, 6, tiene(f.vencimiento()) ? "VCTO:" : null, centro);
-            celda(fila, 7, f.vencimiento(), centro);
-            XSSFCell cantidad = fila.createCell(8);
-            cantidad.setCellStyle(centro);
-            cantidad.setCellValue(f.cantidad());
-            XSSFCell precio = fila.createCell(9);
-            precio.setCellStyle(dinero);
-            XSSFCell total = fila.createCell(ULTIMA_COLUMNA);
-            total.setCellStyle(dinero);
+            valor(fila, 4, tiene(f.lote()) ? "LOTE:" : null);
+            valor(fila, 5, f.lote());
+            valor(fila, 6, tiene(f.vencimiento()) ? "VCTO:" : null);
+            valor(fila, 7, f.vencimiento());
+            fila.getCell(8).setCellValue(f.cantidad());
             if (f.precio() != null) {
-                precio.setCellValue(f.precio().doubleValue());
-                total.setCellFormula("ROUND(I" + (r + 1) + "*J" + (r + 1) + ",2)");
+                fila.getCell(9).setCellValue(f.precio().doubleValue());
+                fila.getCell(ULTIMA_COLUMNA).setCellFormula("ROUND(I" + (r + 1) + "*J" + (r + 1) + ",2)");
             }
         }
 
         int primera = filaTitulos + 2; // en numeración de Excel
         int ultimaDeDatos = r + 1;
-        XSSFRow filaTotal = fila(++r, ALTO_FILA);
+        XSSFRow filaTotal = fila(++r, 26);
         // "TOTAL S/" en F.V. + Cant. y el monto en Precio + Total: así un total grande se ve completo
         hoja.addMergedRegion(new CellRangeAddress(r, r, 7, 8));
         hoja.addMergedRegion(new CellRangeAddress(r, r, 9, ULTIMA_COLUMNA));
-        XSSFCellStyle etiqueta = estilo(fuente(12, true, null), HorizontalAlignment.RIGHT, GRIS_CLARO, true);
-        XSSFCellStyle valor = estilo(fuente(12, true, null), HorizontalAlignment.RIGHT, GRIS_CLARO, true);
-        valor.setDataFormat(libro.createDataFormat().getFormat("#,##0.00"));
-        for (int c = 7; c <= 8; c++) {
-            celda(filaTotal, c, c == 7 ? "TOTAL S/" : null, etiqueta);
-        }
-        celda(filaTotal, ULTIMA_COLUMNA, null, valor); // parte de la celda unida: lleva el mismo fondo y borde
-        XSSFCell total = filaTotal.createCell(9);
-        total.setCellStyle(valor);
+        XSSFCellStyle monto = estilo(fuente(12, true), HorizontalAlignment.RIGHT);
+        monto.setDataFormat(libro.createDataFormat().getFormat("#,##0.00"));
+        celda(filaTotal, 7, "TOTAL S/", monto);
+        celda(filaTotal, 9, null, monto);
+        XSSFCell total = filaTotal.getCell(9);
         if (nota.filas().isEmpty()) {
             total.setCellValue(0);
         } else {
@@ -241,55 +227,87 @@ final class NotaPedidoExcel {
         return fila;
     }
 
+    private static float alto(NotaPedido.Fila f) {
+        int renglones = Math.max(RenglonesExcel.contar(f.descripcion(), ANCHOS[1]), Math.max(
+                RenglonesExcel.contar(f.presentacion(), ANCHOS[2]), RenglonesExcel.contar(f.laboratorio(), ANCHOS[3])));
+        return 5.5f + 13 * renglones;
+    }
+
     private static void celda(XSSFRow fila, int columna, String valor, XSSFCellStyle estilo) {
-        XSSFCell celda = fila.createCell(columna);
-        celda.setCellStyle(estilo);
-        if (valor != null && !valor.isBlank()) {
-            celda.setCellValue(valor);
+        fila.createCell(columna).setCellStyle(estilo);
+        valor(fila, columna, valor);
+    }
+
+    private static void valor(XSSFRow fila, int columna, String valor) {
+        if (tiene(valor)) {
+            fila.getCell(columna).setCellValue(valor);
         }
     }
 
     /** "Cliente:  Botica Demo" con la etiqueta en negrita, en una sola celda. */
     private void etiquetaYValor(XSSFRow fila, int columna, String etiqueta, String valor, XSSFCellStyle estilo) {
         XSSFRichTextString texto = new XSSFRichTextString();
-        texto.append(etiqueta + "  ", fuente(10.5, true, null));
-        texto.append(valor, fuente(10.5, false, null));
+        texto.append(etiqueta + ":  ", fuente(10.5, true));
+        texto.append(valor, fuente(10.5, false));
         XSSFCell celda = fila.createCell(columna);
         celda.setCellStyle(estilo);
         celda.setCellValue(texto);
     }
 
-    private XSSFFont fuente(double tamano, boolean negrita, byte[] color) {
+    /** Línea negra fina alrededor de un grupo de celdas. */
+    private void recuadro(CellRangeAddress celdas) {
+        RegionUtil.setBorderTop(BorderStyle.THIN, celdas, hoja);
+        RegionUtil.setBorderBottom(BorderStyle.THIN, celdas, hoja);
+        RegionUtil.setBorderLeft(BorderStyle.THIN, celdas, hoja);
+        RegionUtil.setBorderRight(BorderStyle.THIN, celdas, hoja);
+    }
+
+    private XSSFFont fuente(double tamano, boolean negrita) {
         XSSFFont fuente = libro.createFont();
         fuente.setFontName("Arial");
         fuente.setFontHeight(tamano);
         fuente.setBold(negrita);
-        if (color != null) {
-            fuente.setColor(new XSSFColor(color, null));
-        }
         return fuente;
     }
 
-    private XSSFCellStyle estilo(XSSFFont fuente, HorizontalAlignment alineacion, byte[] fondo, boolean bordes) {
+    private XSSFCellStyle estilo(XSSFFont fuente, HorizontalAlignment alineacion) {
         XSSFCellStyle estilo = libro.createCellStyle();
         estilo.setFont(fuente);
         estilo.setAlignment(alineacion);
         estilo.setVerticalAlignment(VerticalAlignment.CENTER);
-        if (fondo != null) {
-            estilo.setFillForegroundColor(new XSSFColor(fondo, null));
-            estilo.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-        }
-        if (bordes) {
-            XSSFColor gris = new XSSFColor(GRIS_BORDE, null);
-            estilo.setBorderTop(BorderStyle.THIN);
-            estilo.setBorderBottom(BorderStyle.THIN);
-            estilo.setBorderLeft(BorderStyle.THIN);
-            estilo.setBorderRight(BorderStyle.THIN);
-            estilo.setTopBorderColor(gris);
-            estilo.setBottomBorderColor(gris);
-            estilo.setLeftBorderColor(gris);
-            estilo.setRightBorderColor(gris);
-        }
         return estilo;
+    }
+
+    /**
+     * Estilo de una celda de la tabla: líneas negras entre columnas, arriba y abajo de los títulos y al final, y una
+     * raya gris entre las filas. "LOTE:" y su número (y "VCTO:" y su fecha) van juntos, sin línea entre los dos.
+     */
+    private XSSFCellStyle deLaTabla(int columna, boolean titulo, boolean lineaAbajo) {
+        return estilos.computeIfAbsent(columna + "|" + titulo + "|" + lineaAbajo, clave -> {
+            HorizontalAlignment alineacion = titulo || columna == 0 || columna >= 4 && columna <= 8
+                    ? HorizontalAlignment.CENTER
+                    : columna <= 3 ? HorizontalAlignment.LEFT : HorizontalAlignment.RIGHT;
+            XSSFCellStyle estilo = estilo(titulo ? fuente(8.5, true) : fuente(10, false), alineacion);
+            estilo.setWrapText(titulo || columna >= 1 && columna <= 3);
+            if (!titulo && columna >= 9) {
+                estilo.setDataFormat(libro.createDataFormat().getFormat("#,##0.00"));
+            }
+            XSSFColor negro = new XSSFColor(NEGRO, null);
+            if (columna != 5 && columna != 7) {
+                estilo.setBorderLeft(BorderStyle.THIN);
+                estilo.setLeftBorderColor(negro);
+            }
+            if (columna != 4 && columna != 6) {
+                estilo.setBorderRight(BorderStyle.THIN);
+                estilo.setRightBorderColor(negro);
+            }
+            if (titulo) {
+                estilo.setBorderTop(BorderStyle.THIN);
+                estilo.setTopBorderColor(negro);
+            }
+            estilo.setBorderBottom(BorderStyle.THIN);
+            estilo.setBottomBorderColor(lineaAbajo ? negro : new XSSFColor(RAYA, null));
+            return estilo;
+        });
     }
 }

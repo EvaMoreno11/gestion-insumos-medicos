@@ -583,14 +583,14 @@ class PedidoControllerTest extends IntegracionTest {
         byte[] pdf = mockMvc.perform(get(URL + "/{id}/nota.pdf", conRuc)).andReturn().getResponse()
                 .getContentAsByteArray();
         try (PdfReader lector = new PdfReader(pdf)) {
-            assertThat(new PdfTextExtractor(lector).getTextFromPage(1)).contains("RUC:", "20601234567");
+            assertThat(new PdfTextExtractor(lector).getTextFromPage(1)).contains("RUC", "20601234567");
         }
 
         // Con 8 dígitos es un DNI; sin documento, no sale nada
         byte[] conDniPdf = mockMvc.perform(get(URL + "/{id}/nota.pdf", conDni)).andReturn().getResponse()
                 .getContentAsByteArray();
         try (PdfReader lector = new PdfReader(conDniPdf)) {
-            assertThat(new PdfTextExtractor(lector).getTextFromPage(1)).contains("DNI:", "45678912").doesNotContain("RUC");
+            assertThat(new PdfTextExtractor(lector).getTextFromPage(1)).contains("DNI", "45678912").doesNotContain("RUC");
         }
         Long sinDocumento = pedido(cliente("Botica Tres Hermanos", "15"));
         agregar(sinDocumento, jeringas, 1);
