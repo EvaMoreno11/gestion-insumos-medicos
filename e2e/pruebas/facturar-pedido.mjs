@@ -1,0 +1,217 @@
+// Facturar un pedido despachado en un iPhone emulado, con un SUNAT de mentira en esta computadora (puerto 8099).
+// La app debe estar en modo PRUEBAS y apuntar a él: SUNAT_AMBIENTE=PRUEBAS y
+// SUNAT_URL_ENVIO=http://localhost:8099/envio. Si la facturación está apagada, solo revisa que no se vea nada.
+import http from 'node:http'
+import path from 'node:path'
+import zlib from 'node:zlib'
+import { devices } from 'playwright-core'
+import { BASE, entrar, CAPTURAS as DIR } from '../util.mjs'
+
+let pasos = 0
+const ok = (t) => console.log('  ✓', t, ++pasos && '')
+
+/** Un .zip con un solo archivo, sin comprimir: así responde SUNAT su constancia. */
+function zip(nombre, contenido) {
+  const datos = Buffer.from(contenido)
+  const nombreB = Buffer.from(nombre)
+  const crc = zlib.crc32(datos)
+  const local = Buffer.alloc(30)
+  local.writeUInt32LE(0x04034b50, 0)
+  local.writeUInt16LE(20, 4)
+  local.writeUInt32LE(crc, 14)
+  local.writeUInt32LE(datos.length, 18)
+  local.writeUInt32LE(datos.length, 22)
+  local.writeUInt16LE(nombreB.length, 26)
+  const central = Buffer.alloc(46)
+  central.writeUInt32LE(0x02014b50, 0)
+  central.writeUInt16LE(20, 4)
+  central.writeUInt16LE(20, 6)
+  central.writeUInt32LE(crc, 16)
+  central.writeUInt32LE(datos.length, 20)
+  central.writeUInt32LE(datos.length, 24)
+  central.writeUInt16LE(nombreB.length, 28)
+  const fin = Buffer.alloc(22)
+  fin.writeUInt32LE(0x06054b50, 0)
+  fin.writeUInt16LE(1, 8)
+  fin.writeUInt16LE(1, 10)
+  fin.writeUInt32LE(46 + nombreB.length, 12)
+  fin.writeUInt32LE(30 + nombreB.length + datos.length, 16)
+  return Buffer.concat([local, nombreB, datos, central, nombreB, fin])
+}
+
+const ACEPTADA = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><applicationResponse>${zip(
+  'R-constancia.xml',
+  '<ApplicationResponse><ResponseCode>0</ResponseCode><Description>Ha sido aceptada</Description></ApplicationResponse>',
+).toString('base64')}</applicationResponse></s:Body></s:Envelope>`
+
+/** Responde "no disponible" las primeras veces que se le pida y después acepta. */
+function sunatDeMentira(caidas) {
+  const recibidos = []
+  const servidor = http.createServer((pedido, respuesta) => {
+    let cuerpo = ''
+    pedido.on('data', (parte) => (cuerpo += parte))
+    pedido.on('end', () => {
+      recibidos.push(cuerpo)
+      if (recibidos.length <= caidas) {
+        respuesta.writeHead(503).end('<html>Servicio no disponible</html>')
+      } else {
+        respuesta.writeHead(200, { 'Content-Type': 'text/xml' }).end(ACEPTADA)
+      }
+    })
+  })
+  return new Promise((listo) => servidor.listen(8099, () => listo({ recibidos, cerrar: () => servidor.close() })))
+}
+
+/** Un RUC que pasa el dígito verificador, distinto en cada corrida (el RUC de un cliente no se repite). */
+function rucAlAzar() {
+  const diez = '20' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0')
+  const suma = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2].reduce((total, peso, i) => total + peso * Number(diez[i]), 0)
+  return diez + ((11 - (suma % 11)) % 10)
+}
+
+export default async function prueba(navegador) {
+  const contexto = await navegador.newContext({ ...devices['iPhone 14'], deviceScaleFactor: 1, locale: 'es-PE' })
+  const p = await contexto.newPage()
+  p.setDefaultTimeout(20000)
+  const errores = []
+  p.on('pageerror', (e) => errores.push(String(e)))
+  p.on('dialog', (d) => d.accept()) // "¿Emitir la factura…?"
+  const foto = (n) => p.screenshot({ path: path.join(DIR, `factura-${n}.png`), fullPage: true })
+  const s = String(Date.now()).slice(-5)
+  const ruc = rucAlAzar()
+
+  const api = (ruta, metodo = 'GET', cuerpo) =>
+    p.evaluate(
+      async ({ ruta, metodo, cuerpo }) => {
+        const token = document.cookie.split('; ').find((c) => c.startsWith('XSRF-TOKEN='))?.split('=')[1]
+        const r = await fetch(ruta, {
+          method: metodo,
+          headers: { 'Content-Type': 'application/json', ...(token ? { 'X-XSRF-TOKEN': decodeURIComponent(token) } : {}) },
+          body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+        })
+        const texto = await r.text()
+        if (!r.ok) throw new Error(`${metodo} ${ruta}: ${r.status} ${texto}`)
+        return texto ? JSON.parse(texto) : null
+      },
+      { ruta, metodo, cuerpo },
+    )
+
+  await entrar(p)
+  const categorias = await api('/api/categorias')
+  const guantes = await api('/api/productos', 'POST', {
+    nombre: `GUANTES FACT E2E ${s}`, marca: 'MARCA E2E', categoriaId: categorias[0].id,
+    presentacion: 'Caja x 100', unidadMedida: 'Caja', costo: 10,
+  })
+  await api('/api/movimientos/entrada', 'POST', { productoId: guantes.id, numeroLote: `GF-${s}`, fechaVencimiento: '2029-06-30', cantidad: 20, costo: 10 })
+  const cliente = await api('/api/clientes', 'POST', {
+    nombre: `Botica Fact ${s}`, rucDni: ruc, porcentaje: 18, locales: [{ direccion: 'Av. Prueba 456' }],
+  })
+  const despachado = async (documento) => {
+    const pedido = await api('/api/pedidos', 'POST', { clienteId: cliente.id, documento })
+    await api(`/api/pedidos/${pedido.id}/items`, 'POST', { productoId: guantes.id, cantidad: 5 })
+    await api(`/api/pedidos/${pedido.id}/despachar`, 'POST', {})
+    return pedido
+  }
+  const pedido = await despachado('NOTA')
+  await api(`/api/pedidos/${pedido.id}/plazo`, 'PUT', { plazoDias: 30 })
+  const tarjeta = p.getByText('Sin facturar')
+
+  if ((await api('/api/facturacion')).ambiente === 'APAGADO') {
+    await p.goto(`${BASE}/pedidos/${pedido.id}`)
+    await p.getByText('Despachado el').waitFor()
+    if (await tarjeta.count()) throw new Error('con la facturación apagada no debería verse la tarjeta')
+    await p.goto(`${BASE}/configuracion`)
+    await p.getByRole('heading', { name: 'Logo' }).waitFor()
+    if (await p.getByRole('heading', { name: 'Facturación' }).count()) throw new Error('no debería verse Facturación')
+    ok('facturación apagada: no se ve nada (para probar todo: SUNAT_AMBIENTE=PRUEBAS)')
+    return
+  }
+
+  const sunat = await sunatDeMentira(1)
+  try {
+    // ---------------------------------------------------------------- Configuración
+    await p.goto(`${BASE}/configuracion`)
+    await p.getByRole('heading', { name: 'Facturación' }).waitFor()
+    await p.getByLabel('RUC', { exact: true }).fill('20000000001')
+    await p.getByLabel('Razón social').fill('EMPRESA DEMO S.A.C.')
+    await p.getByLabel('Descripción del negocio').fill('Venta de insumos de ejemplo')
+    await p.getByRole('button', { name: 'Guardar datos de facturación' }).click()
+    await p.getByText('Datos de facturación guardados.').waitFor()
+    ok('en Configuración se escriben el RUC y la razón social')
+
+    const cuentas = await api('/api/facturacion')
+    for (const c of cuentas.cuentas) await api(`/api/facturacion/cuentas/${c.id}`, 'DELETE')
+    await p.reload()
+    await p.getByRole('button', { name: '+ Agregar cuenta' }).click()
+    await p.getByLabel('Banco', { exact: true }).fill('Banco Demo')
+    await p.getByLabel('Número de cuenta (soles)').fill('000-0000000-0-01')
+    await p.getByLabel('CCI', { exact: true }).fill('002-000-000000000001-01')
+    await p.getByRole('button', { name: 'Agregar', exact: true }).click()
+    await p.getByText('Cuenta 000-0000000-0-01').waitFor()
+    await p.getByRole('button', { name: 'Editar', exact: true }).click()
+    const png = await p.evaluate(() => {
+      const c = document.createElement('canvas')
+      c.width = 300
+      c.height = 80
+      const ctx = c.getContext('2d')
+      ctx.fillStyle = '#0033aa'
+      ctx.fillRect(0, 0, 300, 80)
+      return c.toDataURL('image/png').split(',')[1]
+    })
+    await p.getByLabel('Logo del banco (PNG o JPG)').setInputFiles({ name: 'banco.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+    await p.getByRole('img', { name: 'Logo de Banco Demo' }).waitFor()
+    await foto('configuracion')
+    await p.getByRole('button', { name: 'Guardar', exact: true }).click()
+    await p.getByText('Cuenta 000-0000000-0-01').waitFor()
+    ok('se agrega la cuenta del banco con su logo')
+
+    // ---------------------------------------------------------------- Facturar
+    await p.goto(`${BASE}/pedidos/${pedido.id}`)
+    await tarjeta.waitFor()
+    await p.getByRole('button', { name: 'Facturar', exact: true }).click()
+    await p.getByRole('radio', { name: 'Factura' }).and(p.locator('[aria-checked="true"]')).waitFor()
+    await p.getByText(`RUC ${ruc}`).waitFor()
+    await p.getByText(/30 días · vence el/).waitFor()
+    await p.getByText(`LOTE: GF-${s} VCTO: 06/2029`).waitFor()
+    await foto('facturar')
+    ok('Facturar propone factura al crédito con el RUC del cliente y los lotes')
+
+    await p.getByRole('button', { name: 'Editar', exact: true }).click()
+    await p.getByLabel('Razón social').fill('BOTICA EL EJEMPLO S.A.C.')
+    await p.getByRole('button', { name: 'Emitir factura' }).click()
+    await p.getByText('Por enviar').waitFor()
+    await p.getByText('La app volverá a enviarla sola').waitFor()
+    await foto('por-enviar')
+    ok('si SUNAT no responde, queda "Por enviar" con su número')
+
+    await p.getByRole('button', { name: 'Enviar ahora' }).click()
+    await p.getByText('Aceptada').waitFor()
+    const numero = await p.getByText(/^F002-\d{6}$/).textContent()
+    if (sunat.recibidos.length !== 2) throw new Error(`SUNAT debió recibirla 2 veces: ${sunat.recibidos.length}`)
+    await foto('aceptada')
+    ok(`al reenviarla, SUNAT la acepta: ${numero}`)
+
+    await p.getByRole('button', { name: 'Ver factura' }).click()
+    await p.getByRole('dialog').locator('canvas').first().waitFor()
+    await p.screenshot({ path: path.join(DIR, 'factura-pdf.png') })
+    await p.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click()
+    ok('"Ver factura" muestra el PDF')
+
+    await p.getByRole('button', { name: 'Corregir' }).click()
+    await p.getByText(`ya tiene la factura ${numero}`).waitFor()
+    ok('un pedido facturado ya no se corrige')
+
+    await p.goto(`${BASE}/pedidos/${(await despachado('NOTA')).id}/facturar`)
+    await p.getByText('BOTICA EL EJEMPLO S.A.C.').waitFor()
+    ok('la siguiente factura del cliente ya trae su razón social')
+
+    await p.goto(`${BASE}/pedidos/${(await despachado('SOLO_TABLA')).id}`)
+    await p.getByText('Despachado el').waitFor()
+    if (await tarjeta.count()) throw new Error('un pedido "Solo tabla" no debería tener Facturar')
+    ok('un pedido "Solo tabla" no se factura')
+  } finally {
+    sunat.cerrar()
+  }
+  if (errores.length) throw new Error('errores en la página: ' + errores.join(' | '))
+  console.log(`\n${pasos} comprobaciones OK`)
+}
