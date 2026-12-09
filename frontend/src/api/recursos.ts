@@ -20,6 +20,7 @@ import type {
   EntradasRegistradas,
   EstadoSesion,
   EstadoPedido,
+  ListadoComprobantes,
   Lote,
   LoteAlerta,
   MedioPago,
@@ -345,6 +346,8 @@ export interface DatosFacturacion {
   correo: string | null
   serieFactura: string
   serieBoleta: string
+  serieNotaFactura: string
+  serieNotaBoleta: string
 }
 
 export interface DatosCuenta {
@@ -392,4 +395,13 @@ export const facturacion = {
   ) => api<Comprobante>(`/api/facturacion/pedidos/${pedidoId}`, { metodo: 'POST', cuerpo: datos }),
   /** Vuelve a enviar uno que SUNAT aún no respondió */
   enviar: (id: number) => api<Comprobante>(`/api/facturacion/comprobantes/${id}/enviar`, { metodo: 'POST' }),
+  /** Emite y envía la nota de crédito que la anula por el total */
+  anular: (id: number, motivo: string) =>
+    api<Comprobante>(`/api/facturacion/comprobantes/${id}/anular`, { metodo: 'POST', cuerpo: { motivo } }),
+  /** Lo emitido entre dos fechas, lo último primero; busca por cliente, RUC/DNI o número */
+  listar: (filtro: { desde: string; hasta: string; buscar?: string; pagina?: number }) =>
+    api<ListadoComprobantes>('/api/facturacion/comprobantes', { params: { ...filtro, tamano: 50 } }),
+  /** Un .zip con el registro de ventas en Excel y el PDF, XML y constancia de SUNAT de cada uno */
+  descargar: (desde: string, hasta: string) =>
+    descargar(`/api/facturacion/comprobantes/descarga?${new URLSearchParams({ desde, hasta }).toString()}`),
 }

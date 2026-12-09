@@ -76,13 +76,13 @@ Con los datos de demostración (productos y clientes inventados).
 - **Aplicación para el celular** (se instala desde el navegador): consultar inventario, armar pedidos con el total en vivo, registrar entradas, ver lo que falta comprar y administrar clientes y productos. Cuando se publica una versión nueva, la app lo avisa y se actualiza con un toque (en el iPhone, la app instalada queda abierta con la versión anterior).
 - **Inicio de sesión** con Spring Security: contraseñas con BCrypt, opción "Recordarme" por 30 días, bloqueo tras 5 intentos fallidos, protección CSRF y cambio de contraseña ([reglas](docs/modelo-datos.md#fase-5-inicio-de-sesión)).
 - El nombre y el **logo** del negocio y la serie y el número de las notas se configuran desde la propia app; no están en el código. El logo (PNG o JPG) sale en el PDF de la nota, la cotización y el catálogo; no en "Solo tabla", "Para alistar" ni los Excel.
-- **Facturas y boletas electrónicas** enviadas directo a SUNAT, sin intermediarios ([reglas](docs/modelo-datos.md#facturas-y-boletas-electrónicas-sunat)): desde un pedido despachado se emite su factura o boleta con todo ya lleno (cliente, razón social de la vez anterior, contado o crédito según su plazo, cada producto con su lote y vencimiento), se firma con el certificado digital y se envía. Si SUNAT no responde, la app reintenta sola. El PDF lleva el QR, el monto en letras, las cuotas y las cuentas bancarias con el logo de cada banco. Se prueba primero en el ambiente de pruebas de SUNAT, y viene apagada hasta configurarla ([cómo](docs/despliegue.md#7-facturación-electrónica-sunat)).
+- **Facturas y boletas electrónicas** enviadas directo a SUNAT, sin intermediarios ([reglas](docs/modelo-datos.md#facturas-y-boletas-electrónicas-sunat)): desde un pedido despachado se emite su factura o boleta con todo ya lleno (cliente, razón social de la vez anterior, contado o crédito según su plazo, cada producto con su lote y vencimiento), se firma con el certificado digital y se envía. Si SUNAT no responde, la app reintenta sola. El PDF lleva el QR, el monto en letras, las cuotas y las cuentas bancarias con el logo de cada banco. Una factura se anula con una nota de crédito y la nota de pedido se corrige y se factura de nuevo. En **Facturas** se ve lo facturado en el mes, con su IGV, y se descarga un .zip para el contador (registro de ventas en Excel, PDF, XML y constancias de SUNAT). Se prueba primero en el ambiente de pruebas de SUNAT, y viene apagada hasta configurarla ([cómo](docs/despliegue.md#7-facturación-electrónica-sunat)).
 - **Lista para publicar en internet:** una sola imagen Docker entrega la aplicación web y la API, con Render y Neon en sus planes gratuitos ([guía paso a paso](docs/despliegue.md)) y un script de copias de seguridad.
 
 **A futuro**
 - Reconocer listas pegadas desde WhatsApp.
 - Escaneo de códigos de barras.
-- Facturación: anular, notas de crédito y descarga para el contador.
+- Facturación: pasar a producción (certificado real y series nuevas), un mes en paralelo con el sistema actual.
 
 ## Stack
 
@@ -179,7 +179,10 @@ El frontend separa la comunicación con la API (`src/api`: tipos y una función 
 | `GET` / `POST` / `DELETE` | `/api/negocio/logo` | Logo de los PDF (PNG o JPG) |
 | `GET` / `POST` | `/api/facturacion/pedidos/{id}` | Lo que se propone para facturar un pedido, y emitir su factura o boleta |
 | `POST` | `/api/facturacion/comprobantes/{id}/enviar` | Volver a enviar a SUNAT un comprobante que quedó por enviar |
-| `GET` | `/api/facturacion/comprobantes/{id}/pdf` | PDF de la factura o boleta |
+| `POST` | `/api/facturacion/comprobantes/{id}/anular` | Anular una factura o boleta aceptada con una nota de crédito por el total (`{"motivo": "..."}`) |
+| `GET` | `/api/facturacion/comprobantes?desde&hasta&buscar` | Lo emitido entre dos fechas, con lo facturado y su IGV |
+| `GET` | `/api/facturacion/comprobantes/descarga?desde&hasta` | .zip para el contador: registro de ventas en Excel, PDF, XML y constancias |
+| `GET` | `/api/facturacion/comprobantes/{id}/pdf` | PDF de la factura, boleta o nota de crédito |
 | `GET` / `PUT` | `/api/facturacion` | RUC, razón social, descripción, correo y series con que se factura |
 | `POST` / `PUT` / `DELETE` | `/api/facturacion/cuentas[/{id}]` | Cuentas bancarias que salen en la factura |
 | `GET` / `POST` / `DELETE` | `/api/facturacion/cuentas/{id}/logo` | Logo del banco de una cuenta |
@@ -258,7 +261,7 @@ cd frontend
 npm run lint && npm test && npm run build
 ```
 
-**Pruebas de navegador** (`e2e/`): usan la app como una persona, en un iPhone simulado y en la PC. Registran entradas, arman, despachan y corrigen pedidos, anotan pagos, revisan alertas, el resumen, la vista previa del PDF, los lotes para alistar un pendiente y cambiarlos a mano, que el teclado se cierre al deslizar la fila de pedidos pendientes, el menú con el inicio, el modo oscuro, que al volver de un detalle se quede en el mismo lugar, el logo en los documentos y facturar un pedido contra un SUNAT simulado (30 pruebas, unos 3 minutos). Crean sus propios datos (con "E2E" en el nombre), así que se corren sobre la base de desarrollo, nunca sobre la de producción. Con la API y la aplicación corriendo como arriba:
+**Pruebas de navegador** (`e2e/`): usan la app como una persona, en un iPhone simulado y en la PC. Registran entradas, arman, despachan y corrigen pedidos, anotan pagos, revisan alertas, el resumen, la vista previa del PDF, los lotes para alistar un pendiente y cambiarlos a mano, que el teclado se cierre al deslizar la fila de pedidos pendientes, el menú con el inicio, el modo oscuro, que al volver de un detalle se quede en el mismo lugar, el logo en los documentos y facturar un pedido contra un SUNAT simulado (anularlo, facturarlo de nuevo y descargar el .zip de Facturas) (30 pruebas, unos 3 minutos). Crean sus propios datos (con "E2E" en el nombre), así que se corren sobre la base de desarrollo, nunca sobre la de producción. Con la API y la aplicación corriendo como arriba:
 
 ```bash
 cd e2e

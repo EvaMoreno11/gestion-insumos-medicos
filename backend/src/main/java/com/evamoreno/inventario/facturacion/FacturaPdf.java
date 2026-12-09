@@ -22,6 +22,7 @@ import com.evamoreno.inventario.common.EstiloPdf;
 import com.evamoreno.inventario.common.EstiloPdf.Dato;
 import com.evamoreno.inventario.common.HojasPdf;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Linea;
+import com.evamoreno.inventario.facturacion.DatosComprobante.Referencia;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Configuracion;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Cuenta;
 import com.google.zxing.BarcodeFormat;
@@ -30,7 +31,10 @@ import com.google.zxing.WriterException;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 
-/** Dibuja la factura o boleta en PDF (A4), con el mismo estilo que la nota de pedido. */
+/**
+ * Dibuja la factura, boleta o nota de crédito en PDF (A4), con el mismo estilo que la nota de pedido. La nota de
+ * crédito dice qué comprobante anula y por qué, y no lleva cuotas ni cuentas bancarias.
+ */
 final class FacturaPdf {
 
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -55,7 +59,8 @@ final class FacturaPdf {
             List<CuentaImpresa> cuentas) {
         DatosComprobante d = comprobante.datos();
         return HojasPdf.generar(encabezado(comprobante, conf, telefono, logo), d.lineas().size(),
-                (desde, hasta) -> tabla(d.lineas(), desde, hasta), cierre(d, comprobante.hash(), cuentas));
+                (desde, hasta) -> tabla(d.lineas(), desde, hasta),
+                cierre(d, comprobante.hash(), d.referencia() == null ? cuentas : List.of()));
     }
 
     // ------------------------------------------------------------------ encabezado
@@ -68,17 +73,29 @@ final class FacturaPdf {
                 List.of(new Dato("De: ", d.emisor().razonSocial()), new Dato("", conf.descripcion()),
                         new Dato("", d.emisor().direccion()), new Dato("Tel. ", telefono), new Dato("", conf.correo())),
                 "RUC " + d.emisor().ruc() + "\n" + d.tipo().titulo() + "\n" + d.codigo());
-        PdfPTable cliente = EstiloPdf.datos(
-                List.of(new Dato("Cliente", d.receptor().nombre()),
-                        new Dato(DocumentoIdentidad.RUC.equals(DocumentoIdentidad.tipo(documento)) ? "RUC" : "DNI",
-                                documento),
-                        new Dato("Dirección", d.receptor().direccion())),
-                List.of(new Dato("Emisión", d.fecha().format(FECHA)),
-                        new Dato("Forma de pago", d.tipo() == TipoComprobante.BOLETA ? null
-                                : d.vence() == null ? "Contado" : "Crédito"),
-                        new Dato("Vencimiento", d.vence() == null ? null : d.vence().format(FECHA)),
-                        new Dato("Nota de pedido", comprobante.nota())),
-                78);
+        Referencia anula = d.referencia();
+        Dato documentoDelCliente = new Dato(
+                DocumentoIdentidad.RUC.equals(DocumentoIdentidad.tipo(documento)) ? "RUC" : "DNI", documento);
+        PdfPTable cliente = anula == null
+                ? EstiloPdf.datos(
+                        List.of(new Dato("Cliente", d.receptor().nombre()), documentoDelCliente,
+                                new Dato("Dirección", d.receptor().direccion())),
+                        List.of(new Dato("Emisión", d.fecha().format(FECHA)),
+                                new Dato("Forma de pago", d.tipo() == TipoComprobante.BOLETA ? null
+                                        : d.vence() == null ? "Contado" : "Crédito"),
+                                new Dato("Vencimiento", d.vence() == null ? null : d.vence().format(FECHA)),
+                                new Dato("Nota de pedido", comprobante.nota())),
+                        78)
+                : EstiloPdf.datos(
+                        List.of(new Dato("Cliente", d.receptor().nombre()), documentoDelCliente,
+                                new Dato("Dirección", d.receptor().direccion()),
+                                new Dato("Motivo", "Anulación de la operación: " + anula.motivo())),
+                        List.of(new Dato("Emisión", d.fecha().format(FECHA)),
+                                new Dato("Anula a", (anula.tipo() == TipoComprobante.FACTURA ? "Factura " : "Boleta ")
+                                        + anula.codigo()),
+                                new Dato("Emitida el", anula.fecha().format(FECHA)),
+                                new Dato("Nota de pedido", comprobante.nota())),
+                        78);
         return comprobante.ambiente() == Ambiente.PRODUCCION ? List.of(negocio, cliente)
                 : List.of(prueba(), negocio, cliente);
     }

@@ -69,7 +69,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <ContextoSesion.Provider value={{ usuario: estado.usuario ?? '', negocio, setNegocio, salir }}>
+    <ContextoSesion.Provider value={{ usuario: estado.usuario ?? '', negocio, facturacion: estado.facturacion ?? 'APAGADO', setNegocio, salir }}>
       {children}
     </ContextoSesion.Provider>
   )

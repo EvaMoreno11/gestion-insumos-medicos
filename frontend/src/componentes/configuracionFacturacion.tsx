@@ -46,6 +46,8 @@ function DatosFacturacion({
   const [correo, setCorreo] = useState(configuracion.correo ?? '')
   const [serieFactura, setSerieFactura] = useState(configuracion.serieFactura)
   const [serieBoleta, setSerieBoleta] = useState(configuracion.serieBoleta)
+  const [serieNotaFactura, setSerieNotaFactura] = useState(configuracion.serieNotaFactura)
+  const [serieNotaBoleta, setSerieNotaBoleta] = useState(configuracion.serieNotaBoleta)
   const [ocupado, setOcupado] = useState(false)
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'exito'; texto: string } | null>(null)
 
@@ -54,7 +56,9 @@ function DatosFacturacion({
     /^\d{11}$/.test(ruc) &&
     razonSocial.trim() !== '' &&
     serieValida(serieFactura, 'F') &&
-    serieValida(serieBoleta, 'B')
+    serieValida(serieBoleta, 'B') &&
+    serieValida(serieNotaFactura, 'F') &&
+    serieValida(serieNotaBoleta, 'B')
 
   return (
     <Tarjeta>
@@ -80,6 +84,8 @@ function DatosFacturacion({
               correo: correo.trim() || null,
               serieFactura,
               serieBoleta,
+              serieNotaFactura,
+              serieNotaBoleta,
             })
             .then((c) => {
               onGuardado(c)
@@ -132,6 +138,18 @@ function DatosFacturacion({
             value={serieBoleta}
             onChange={(e) => setSerieBoleta(e.target.value.toUpperCase().slice(0, 4))}
             error={serieValida(serieBoleta, 'B') ? undefined : 'B y 3 letras o números'}
+          />
+          <Campo
+            etiqueta="Notas de crédito de facturas"
+            value={serieNotaFactura}
+            onChange={(e) => setSerieNotaFactura(e.target.value.toUpperCase().slice(0, 4))}
+            error={serieValida(serieNotaFactura, 'F') ? undefined : 'F y 3 letras o números'}
+          />
+          <Campo
+            etiqueta="Notas de crédito de boletas"
+            value={serieNotaBoleta}
+            onChange={(e) => setSerieNotaBoleta(e.target.value.toUpperCase().slice(0, 4))}
+            error={serieValida(serieNotaBoleta, 'B') ? undefined : 'B y 3 letras o números'}
           />
         </div>
         <Boton type="submit" ancho disabled={ocupado || !listo}>

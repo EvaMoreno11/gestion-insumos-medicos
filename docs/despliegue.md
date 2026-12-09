@@ -105,7 +105,7 @@ La facturación viene **apagada**: mientras no se configure, en la app no aparec
    - `SUNAT_CERTIFICADO_CLAVE`: la contraseña del certificado.
    - `SUNAT_USUARIO` y `SUNAT_CLAVE`: el usuario secundario SOL (sin el RUC delante) y su clave.
    - `SUNAT_AMBIENTE` = `PRODUCCION`.
-3. En **Configuración → Facturación**, usa **series que no use otro sistema** (por ejemplo, si otro sistema emite con `F001`, aquí `F002`), para que nunca se repita un número.
+3. En **Configuración → Facturación**, usa **series que no use otro sistema** (por ejemplo, si otro sistema emite con `F001`, aquí `F002`), para que nunca se repita un número. Lo mismo con las de notas de crédito (`FC02` y `BC02` si el otro sistema usa `FC01` y `BC01`).
 
 `SUNAT_URL_ENVIO` y `SUNAT_URL_CONSULTA` solo sirven para las pruebas automáticas: en Render no se ponen.
 

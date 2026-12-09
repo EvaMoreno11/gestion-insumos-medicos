@@ -1,5 +1,6 @@
 package com.evamoreno.inventario.seguridad;
 
+import com.evamoreno.inventario.facturacion.Ambiente;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -52,8 +53,10 @@ public final class AuthDto {
      * @param requiereConfiguracion true si aún no existe ninguna cuenta (hay que crear la primera)
      * @param requiereCodigo        true si para crear la primera cuenta se exige el código de configuración
      * @param negocio               nombre del negocio, para mostrarlo en la pantalla de inicio de sesión
+     * @param facturacion           APAGADO, PRUEBAS o PRODUCCION, para mostrar u ocultar la facturación; null sin
+     *                              sesión
      */
     public record Estado(boolean autenticado, String usuario, boolean requiereConfiguracion, boolean requiereCodigo,
-            String negocio) {
+            String negocio, Ambiente facturacion) {
     }
 }

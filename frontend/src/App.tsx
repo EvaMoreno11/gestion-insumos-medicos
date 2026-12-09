@@ -7,6 +7,7 @@ import Alertas from './paginas/Alertas'
 import Categorias from './paginas/Categorias'
 import { ClienteFormulario, Clientes } from './paginas/Clientes'
 import Cobranzas from './paginas/Cobranzas'
+import Facturas from './paginas/Facturas'
 import Configuracion from './paginas/Configuracion'
 import Descargas from './paginas/Descargas'
 import EditarLote from './paginas/EditarLote'
@@ -50,6 +51,7 @@ export default function App() {
         <Route path="/por-comprar" element={<PorComprar />} />
         <Route path="/alertas" element={<Alertas />} />
         <Route path="/cobranzas" element={<Cobranzas />} />
+        <Route path="/facturas" element={<Facturas />} />
         <Route path="/proveedores" element={<Proveedores />} />
         {/* El resumen y sus detalles ahora son el inicio (se conserva el periodo elegido) */}
         <Route path="/resumen" element={<AlInicio />} />

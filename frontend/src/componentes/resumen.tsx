@@ -13,21 +13,27 @@ const PERIODOS: { valor: TipoPeriodo; titulo: string }[] = [
   { valor: 'RANGO', titulo: 'Fechas' },
 ]
 
-/** Elegir el periodo: este mes, el mes pasado, este año o un rango de fechas. */
+/** Elegir el periodo: este mes, el mes pasado, este año (si `conAnio`) o un rango de fechas. */
 export function SelectorPeriodo({
   consulta,
   onCambio,
+  conAnio = true,
 }: {
   consulta: ConsultaPeriodo
   onCambio: (consulta: ConsultaPeriodo) => void
+  conAnio?: boolean
 }) {
   const [desde, setDesde] = useState(consulta.desde ?? '')
   const [hasta, setHasta] = useState(consulta.hasta ?? '')
 
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-4 gap-1 rounded-xl bg-pestanas p-1 lg:max-w-xl" role="tablist" aria-label="Periodo">
-        {PERIODOS.map((p) => (
+      <div
+        className={`grid gap-1 rounded-xl bg-pestanas p-1 lg:max-w-xl ${conAnio ? 'grid-cols-4' : 'grid-cols-3'}`}
+        role="tablist"
+        aria-label="Periodo"
+      >
+        {PERIODOS.filter((p) => conAnio || p.valor !== 'ANIO').map((p) => (
           <button
             key={p.valor}
             type="button"

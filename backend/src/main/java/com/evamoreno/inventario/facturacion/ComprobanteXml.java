@@ -11,14 +11,17 @@ import org.w3c.dom.Element;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Emisor;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Linea;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Receptor;
+import com.evamoreno.inventario.facturacion.DatosComprobante.Referencia;
 
 /**
- * Arma la factura o boleta en el formato de SUNAT (UBL 2.1). Cubre lo que vende el negocio: productos con IGV, en
- * soles, al contado o al crédito en una cuota. Los elementos van en el orden que exige el formato.
+ * Arma la factura, boleta o nota de crédito en el formato de SUNAT (UBL 2.1). Cubre lo que vende el negocio: productos
+ * con IGV, en soles, al contado o al crédito en una cuota. La nota de crédito anula una factura o boleta completa,
+ * con sus mismas líneas. Los elementos van en el orden que exige el formato.
  */
 final class ComprobanteXml {
 
-    private static final String RAIZ = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
+    private static final String FACTURA = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
+    private static final String NOTA_CREDITO = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2";
     private static final String CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2";
     private static final String CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2";
     static final String EXT = "urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2";
@@ -33,9 +36,14 @@ final class ComprobanteXml {
 
     private final Document documento = Xml.nuevo();
     private final DatosComprobante datos;
+    private final boolean nota;
 
     private ComprobanteXml(DatosComprobante datos) {
         this.datos = datos;
+        this.nota = datos.tipo() == TipoComprobante.NOTA_CREDITO;
+        if (nota != (datos.referencia() != null)) {
+            throw new IllegalArgumentException("Solo una nota de crédito lleva la factura o boleta que anula");
+        }
     }
 
     /** El comprobante sin firmar; la firma va dentro de {@code ext:ExtensionContent}. */
@@ -44,8 +52,9 @@ final class ComprobanteXml {
     }
 
     private Document armar() {
-        Element raiz = documento.createElementNS(RAIZ, "Invoice");
-        raiz.setAttributeNS(XMLNS, "xmlns", RAIZ);
+        String espacio = nota ? NOTA_CREDITO : FACTURA;
+        Element raiz = documento.createElementNS(espacio, nota ? "CreditNote" : "Invoice");
+        raiz.setAttributeNS(XMLNS, "xmlns", espacio);
         raiz.setAttributeNS(XMLNS, "xmlns:cac", CAC);
         raiz.setAttributeNS(XMLNS, "xmlns:cbc", CBC);
         raiz.setAttributeNS(XMLNS, "xmlns:ext", EXT);
@@ -61,9 +70,14 @@ final class ComprobanteXml {
         if (datos.vence() != null) {
             dato(raiz, "DueDate", datos.vence().toString());
         }
-        dato(raiz, "InvoiceTypeCode", datos.tipo().codigo()).setAttribute("listID", VENTA_INTERNA);
+        if (!nota) {
+            dato(raiz, "InvoiceTypeCode", datos.tipo().codigo()).setAttribute("listID", VENTA_INTERNA);
+        }
         dato(raiz, "Note", MontoEnLetras.soles(datos.total())).setAttribute("languageLocaleID", "1000");
         dato(raiz, "DocumentCurrencyCode", MONEDA);
+        if (nota) {
+            referencia(raiz, datos.referencia());
+        }
 
         firma(raiz);
         emisor(grupo(raiz, "AccountingSupplierParty"));
@@ -78,9 +92,20 @@ final class ComprobanteXml {
         monto(totales, "PayableAmount", datos.total());
         int numero = 1;
         for (Linea linea : datos.lineas()) {
-            linea(grupo(raiz, "InvoiceLine"), numero++, linea);
+            linea(grupo(raiz, nota ? "CreditNoteLine" : "InvoiceLine"), numero++, linea);
         }
         return documento;
+    }
+
+    /** Qué comprobante anula y por qué. */
+    private void referencia(Element raiz, Referencia r) {
+        Element motivo = grupo(raiz, "DiscrepancyResponse");
+        dato(motivo, "ReferenceID", r.codigo());
+        dato(motivo, "ResponseCode", Referencia.ANULACION);
+        dato(motivo, "Description", r.motivo());
+        Element anulado = grupo(grupo(raiz, "BillingReference"), "InvoiceDocumentReference");
+        dato(anulado, "ID", r.codigo());
+        dato(anulado, "DocumentTypeCode", r.tipo().codigo());
     }
 
     /** Quién firma: apunta a la firma digital que se agrega después. */
@@ -157,7 +182,7 @@ final class ComprobanteXml {
 
     private void linea(Element grupo, int numero, Linea linea) {
         dato(grupo, "ID", String.valueOf(numero));
-        dato(grupo, "InvoicedQuantity", String.valueOf(linea.cantidad()))
+        dato(grupo, nota ? "CreditedQuantity" : "InvoicedQuantity", String.valueOf(linea.cantidad()))
                 .setAttribute("unitCode", Unidades.codigo(linea.unidad()));
         monto(grupo, "LineExtensionAmount", linea.valor());
         Element precio = grupo(grupo(grupo, "PricingReference"), "AlternativeConditionPrice");

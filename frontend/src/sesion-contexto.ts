@@ -1,9 +1,12 @@
 import { createContext, useContext } from 'react'
+import type { AmbienteFacturacion } from './api/tipos'
 
 export interface Sesion {
   usuario: string
   /** Nombre del negocio para el encabezado (el que se guarda en Configuración) */
   negocio: string
+  /** APAGADO: no se muestra nada de facturación */
+  facturacion: AmbienteFacturacion
   /** Actualiza el nombre mostrado tras cambiarlo en Configuración */
   setNegocio: (nombre: string) => void
   salir: () => Promise<void>

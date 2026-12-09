@@ -8,19 +8,29 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import javax.imageio.ImageIO;
 
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openpdf.text.pdf.PdfDictionary;
@@ -127,6 +137,24 @@ class FacturacionTest extends IntegracionTest {
     private byte[] pdf(Long comprobante) throws Exception {
         return mockMvc.perform(get(URL + "/comprobantes/{id}/pdf", comprobante)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
+    }
+
+    private static String texto(byte[] pdf) throws IOException {
+        try (PdfReader lector = new PdfReader(pdf)) {
+            return new PdfTextExtractor(lector).getTextFromPage(1);
+        }
+    }
+
+    private ResultActions anular(Long comprobante, String motivo) throws Exception {
+        return postJson(URL + "/comprobantes/" + comprobante + "/anular", """
+                {"motivo": "%s"}""".formatted(motivo));
+    }
+
+    private ResultActions corregirPrecio(Long pedido, String precio) throws Exception {
+        Long item = numero(mockMvc.perform(get("/api/pedidos/{id}", pedido)), "$.items[0].id");
+        return postJson("/api/pedidos/" + pedido + "/correcciones", """
+                {"motivo": "Precio mal puesto", "cambios": [{"itemId": %d, "cantidad": 1, "precio": %s}]}"""
+                .formatted(item, precio));
     }
 
     // ------------------------------------------------------------------ emitir
@@ -382,6 +410,230 @@ class FacturacionTest extends IntegracionTest {
                 .andExpect(jsonPath("$.mensaje", containsString("2335")));
     }
 
+    // ------------------------------------------------------------------ anular con nota de crédito
+
+    @Test
+    void anularConNotaDeCreditoPermiteCorregirYFacturarDeNuevo() throws Exception {
+        Long pedido = despachadoDe118();
+        Long factura = numero(factura(pedido), "$.id");
+
+        Long nota = numero(anular(factura, "  El cliente   devolvió el pedido ").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tipo").value("NOTA_CREDITO"))
+                .andExpect(jsonPath("$.numero").value("FC02-000001"))
+                .andExpect(jsonPath("$.total").value(118))
+                .andExpect(jsonPath("$.estado").value("ACEPTADO"))
+                .andExpect(jsonPath("$.motivo").value("El cliente devolvió el pedido")), "$.id");
+        mockMvc.perform(get("/api/pedidos/{id}", pedido))
+                .andExpect(jsonPath("$.facturacion.comprobante.numero").value("F002-000001"))
+                .andExpect(jsonPath("$.facturacion.notaCredito.numero").value("FC02-000001"))
+                .andExpect(jsonPath("$.facturacion.notaCredito.estado").value("ACEPTADO"));
+
+        // Lo que recibió SUNAT: la nota de crédito, con las mismas líneas, apunta a la factura
+        Document xml = SUNAT.recibidos.getLast();
+        assertThat(xml.getDocumentElement().getLocalName()).isEqualTo("CreditNote");
+        assertThat(Xml.texto(xml, "ReferenceID")).isEqualTo("F002-000001");
+        assertThat(Xml.texto(xml, "ResponseCode")).isEqualTo("01");
+        assertThat(Xml.texto(xml, "DocumentTypeCode")).isEqualTo("01");
+        assertThat(xml.getElementsByTagNameNS("*", "CreditNoteLine").getLength()).isEqualTo(1);
+
+        assertThat(texto(pdf(nota))).contains("NOTA DE CRÉDITO", "FC02-000001", "Factura F002-000001",
+                "El cliente devolvió el", "PRUEBA - SIN VALOR LEGAL", "S/ 118.00")
+                .doesNotContain("Cuotas", "Forma de pago");
+
+        // Opción A: se corrige la nota y se factura de nuevo, con el total nuevo
+        corregirPrecio(pedido, "100").andExpect(status().isOk());
+        emitir(pedido, "FACTURA", RUC_CLIENTE, "100").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.numero").value("F002-000002"))
+                .andExpect(jsonPath("$.estado").value("ACEPTADO"));
+        mockMvc.perform(get("/api/pedidos/{id}", pedido))
+                .andExpect(jsonPath("$.facturacion.comprobante.numero").value("F002-000002"))
+                .andExpect(jsonPath("$.facturacion.notaCredito").value(nullValue()));
+        corregirPrecio(pedido, "90").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("F002-000002")));
+    }
+
+    @Test
+    void unaBoletaSeAnulaConLaSerieDeLasBoletas() throws Exception {
+        Long pedido = despachadoDe118();
+        Long boleta = numero(emitir(pedido, "BOLETA", null, "118").andExpect(status().isCreated()), "$.id");
+        anular(boleta, "Error en el pedido").andExpect(jsonPath("$.numero").value("BC02-000001"))
+                .andExpect(jsonPath("$.estado").value("ACEPTADO"));
+        assertThat(Xml.texto(SUNAT.recibidos.getLast(), "DocumentTypeCode")).isEqualTo("03");
+    }
+
+    @Test
+    void soloSeAnulaUnaVezLoQueSunatYaAcepto() throws Exception {
+        anular(999_999L, "x").andExpect(status().isNotFound());
+        anular(numero(factura(despachadoDe118()), "$.id"), " ").andExpect(status().isBadRequest());
+
+        SUNAT.alEnviar = SunatDeMentira.caido();
+        Long porEnviar = numero(factura(despachadoDe118()), "$.id");
+        anular(porEnviar, "x").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("todavía no la acepta")));
+
+        SUNAT.alEnviar = SunatDeMentira.rechazado(2017, "El RUC del cliente no existe");
+        Long rechazada = numero(factura(despachadoDe118()), "$.id");
+        anular(rechazada, "x").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("no hace falta anularla")));
+
+        SUNAT.alEnviar = SunatDeMentira.aceptado();
+        Long factura = numero(factura(despachadoDe118()), "$.id");
+        Long nota = numero(anular(factura, "x").andExpect(status().isCreated()), "$.id");
+        anular(factura, "otra vez").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("Ya está anulada con la nota de crédito FC02-000001")));
+        anular(nota, "x").andExpect(status().isConflict());
+    }
+
+    @Test
+    void mientrasLaNotaDeCreditoNoSeaAceptadaLaFacturaSigueValiendo() throws Exception {
+        Long pedido = despachadoDe118();
+        Long factura = numero(factura(pedido), "$.id");
+
+        SUNAT.alEnviar = SunatDeMentira.caido();
+        anular(factura, "Devolución").andExpect(jsonPath("$.estado").value("POR_ENVIAR"));
+        corregirPrecio(pedido, "100").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("se está anulando con la nota de crédito FC02-000001")));
+        emitir(pedido, "FACTURA", RUC_CLIENTE, "118").andExpect(status().isConflict());
+        anular(factura, "otra").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("Ya se está anulando")));
+
+        SUNAT.alEnviar = SunatDeMentira.aceptado();
+        envio.enviarPendientes(); // lo que hace la app sola
+        mockMvc.perform(get("/api/pedidos/{id}", pedido))
+                .andExpect(jsonPath("$.facturacion.notaCredito.estado").value("ACEPTADO"));
+        factura(pedido).andExpect(jsonPath("$.numero").value("F002-000002"));
+    }
+
+    @Test
+    void siSunatRechazaLaNotaDeCreditoSePuedeEmitirOtra() throws Exception {
+        Long pedido = despachadoDe118();
+        Long factura = numero(factura(pedido), "$.id");
+
+        SUNAT.alEnviar = SunatDeMentira.rechazado(2116, "El tipo de nota de crédito no es válido");
+        anular(factura, "Devolución").andExpect(jsonPath("$.estado").value("RECHAZADO"));
+        corregirPrecio(pedido, "100").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("anúlala")));
+
+        SUNAT.alEnviar = SunatDeMentira.aceptado();
+        anular(factura, "Devolución").andExpect(jsonPath("$.numero").value("FC02-000002"))
+                .andExpect(jsonPath("$.estado").value("ACEPTADO"));
+        corregirPrecio(pedido, "100").andExpect(status().isOk());
+    }
+
+    @Test
+    void dosToquesAlaVezEmitenUnaSolaNotaDeCredito() throws Exception {
+        Long pedido = despachadoDe118();
+        Long factura = numero(factura(pedido), "$.id");
+        Long cliente = jdbc.sql("SELECT cliente_id FROM pedido WHERE id = :id").param("id", pedido).query(Long.class)
+                .single();
+        TestTransaction.flagForCommit(); // las dos peticiones van en transacciones de verdad
+        TestTransaction.end();
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> toque = () -> anular(factura, "Devolución").andReturn().getResponse().getStatus();
+            List<Integer> respuestas = hilos.invokeAll(List.of(toque, toque)).stream().map(Future::resultNow).toList();
+            assertThat(respuestas).containsExactlyInAnyOrder(201, 409);
+            assertThat(SUNAT.recibidos).hasSize(2); // la factura y una sola nota de crédito
+        } finally {
+            jdbc.sql("DELETE FROM comprobante").update();
+            jdbc.sql("DELETE FROM pedido WHERE id = :id").param("id", pedido).update();
+            jdbc.sql("DELETE FROM cliente WHERE id = :id").param("id", cliente).update();
+            jdbc.sql("UPDATE facturacion SET ruc = NULL, razon_social = NULL").update();
+            jdbc.sql("UPDATE numeracion_nota SET siguiente = siguiente - 1").update();
+        }
+    }
+
+    // ------------------------------------------------------------------ pantalla Facturas y descarga
+
+    /** Una factura anulada, una boleta y una factura rechazada: la anulada y su nota se compensan. */
+    private void tresComprobantes() throws Exception {
+        Long anulada = numero(factura(despachadoDe118()), "$.id");
+        anular(anulada, "Devolución").andExpect(status().isCreated());
+        Long otro = despachado(crear("/api/clientes", """
+                {"nombre": "Farmacia Modelo", "rucDni": "87654321", "porcentaje": 10, "locales": [{"direccion": "Av. Dos 2"}]}"""),
+                "NOTA", "59");
+        emitir(otro, "BOLETA", "87654321", "59").andExpect(status().isCreated());
+        SUNAT.alEnviar = SunatDeMentira.rechazado(2017, "El RUC del cliente no existe");
+        factura(despachadoDe118());
+        SUNAT.alEnviar = SunatDeMentira.aceptado();
+    }
+
+    @Test
+    void listaLosComprobantesDelPeriodoConLoFacturado() throws Exception {
+        tresComprobantes();
+        mockMvc.perform(get(URL + "/comprobantes").param("desde", "2026-06-01").param("hasta", "2026-06-30"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ambiente").value("PRUEBAS"))
+                .andExpect(jsonPath("$.total").value(59))
+                .andExpect(jsonPath("$.igv").value(9))
+                .andExpect(jsonPath("$.comprobantes.totalElementos").value(4))
+                // del más reciente al más antiguo
+                .andExpect(jsonPath("$.comprobantes.contenido[0].numero").value("F002-000002"))
+                .andExpect(jsonPath("$.comprobantes.contenido[0].estado").value("RECHAZADO"))
+                .andExpect(jsonPath("$.comprobantes.contenido[1].numero").value("B002-000001"))
+                .andExpect(jsonPath("$.comprobantes.contenido[1].cliente").value("BOTICA EL EJEMPLO S.A.C."))
+                .andExpect(jsonPath("$.comprobantes.contenido[2].numero").value("FC02-000001"))
+                .andExpect(jsonPath("$.comprobantes.contenido[2].modifica").value("F002-000001"))
+                .andExpect(jsonPath("$.comprobantes.contenido[3].numero").value("F002-000001"))
+                .andExpect(jsonPath("$.comprobantes.contenido[3].anuladoCon").value("FC02-000001"));
+
+        Map<String, Integer> encontrados = new HashMap<>();
+        for (String buscar : List.of("farmacia mod", "87654321", "FC02", "F002-1", "f002 000001", "000001", "nadie")) {
+            encontrados.put(buscar, ((Number) JsonPath.read(mockMvc.perform(get(URL + "/comprobantes")
+                    .param("desde", "2026-06-01").param("hasta", "2026-06-30").param("buscar", buscar))
+                    .andReturn().getResponse().getContentAsString(), "$.comprobantes.totalElementos")).intValue());
+        }
+        assertThat(encontrados).containsEntry("farmacia mod", 1).containsEntry("87654321", 1).containsEntry("FC02", 1)
+                .containsEntry("F002-1", 1).containsEntry("f002 000001", 1).containsEntry("000001", 3)
+                .containsEntry("nadie", 0);
+
+        mockMvc.perform(get(URL + "/comprobantes").param("desde", "2026-06-16").param("hasta", "2026-06-30"))
+                .andExpect(jsonPath("$.total").value(0))
+                .andExpect(jsonPath("$.comprobantes.contenido.length()").value(0));
+        mockMvc.perform(get(URL + "/comprobantes").param("desde", "2026-06-30").param("hasta", "2026-06-01"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void descargaUnZipConElRegistroDeVentasYCadaComprobante() throws Exception {
+        tresComprobantes();
+        byte[] zip = mockMvc.perform(get(URL + "/comprobantes/descarga").param("desde", "2026-06-15")
+                .param("hasta", "2026-06-15"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", containsString("comprobantes-2026-06-15.zip")))
+                .andReturn().getResponse().getContentAsByteArray();
+
+        Map<String, byte[]> archivos = new HashMap<>();
+        try (ZipInputStream entrada = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            for (ZipEntry e = entrada.getNextEntry(); e != null; e = entrada.getNextEntry()) {
+                archivos.put(e.getName(), entrada.readAllBytes());
+            }
+        }
+        assertThat(archivos.keySet()).contains("Registro de ventas.xlsx",
+                "XML/20000000001-01-F002-000001.xml", "Constancias/R-20000000001-01-F002-000001.xml",
+                "PDF/20000000001-01-F002-000001.pdf", "PDF/20000000001-07-FC02-000001.pdf",
+                "PDF/20000000001-03-B002-000001.pdf", "XML/20000000001-01-F002-000002.xml")
+                .doesNotContain("PDF/20000000001-01-F002-000002.pdf"); // la rechazada no vale: no tiene PDF
+        assertThat(texto(archivos.get("PDF/20000000001-07-FC02-000001.pdf"))).contains("NOTA DE CRÉDITO");
+
+        try (XSSFWorkbook libro = new XSSFWorkbook(new ByteArrayInputStream(archivos.get("Registro de ventas.xlsx")))) {
+            XSSFSheet hoja = libro.getSheetAt(0);
+            DataFormatter formato = new DataFormatter();
+            List<String> filas = new ArrayList<>();
+            for (int i = 0; i <= hoja.getLastRowNum(); i++) {
+                List<String> celdas = new ArrayList<>();
+                if (hoja.getRow(i) != null) hoja.getRow(i).forEach(c -> celdas.add(formato.formatCellValue(c)));
+                filas.add(String.join(" | ", celdas));
+            }
+            assertThat(String.join("\n", filas)).contains("PRUEBA - SIN VALOR LEGAL",
+                    "15/06/2026 | Factura | F002-000001 | 20123456786 | BOTICA EL EJEMPLO S.A.C. | 100.00 | 18.00 | 118.00 | Anulada con FC02-000001",
+                    "Nota de crédito | FC02-000001 | 20123456786 | BOTICA EL EJEMPLO S.A.C. | -100.00 | -18.00 | -118.00 | Aceptada | Anula F002-000001: Devolución",
+                    "Boleta | B002-000001 | 87654321",
+                    "| Rechazada (no vale) |",
+                    "TOTAL (4 comprobantes) | 50.00 | 9.00 | 59.00");
+        }
+        mockMvc.perform(get(URL + "/comprobantes/descarga").param("desde", "2026-06-15")).andExpect(status().isBadRequest());
+    }
+
     // ------------------------------------------------------------------ PDF y configuración
 
     @Test
@@ -437,6 +689,14 @@ class FacturacionTest extends IntegracionTest {
                 .andExpect(jsonPath("$.detail", containsString("RUC")));
         putJson(URL, datos.formatted("20000000001", "X002")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errores.serieFactura").exists());
+        putJson(URL, datos.formatted("20000000001", "FC02")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("notas de crédito")));
+        putJson(URL, """
+                {"ruc": "20000000001", "razonSocial": "EMPRESA DEMO S.A.C.", "serieFactura": "F002", "serieBoleta": "B002",
+                 "serieNotaFactura": "FN01", "serieNotaBoleta": "BN01"}""").andExpect(status().isOk())
+                .andExpect(jsonPath("$.serieNotaFactura").value("FN01"))
+                .andExpect(jsonPath("$.serieNotaBoleta").value("BN01"));
+        putJson(URL, datos.formatted("20000000001", "F002")).andExpect(jsonPath("$.serieNotaFactura").value("FN01"));
     }
 
     private static MockMultipartFile png() throws IOException {

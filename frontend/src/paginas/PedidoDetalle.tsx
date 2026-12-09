@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { mensajeDe } from '../api/http'
 import { categoriasPrecio, pedidos, rutas } from '../api/recursos'
 import type { HojaPendiente, ItemCambio } from '../api/recursos'
-import type { CategoriaPrecio, DocumentoPedido, GrupoPedido, Pedido, PedidoItem } from '../api/tipos'
+import type { CategoriaPrecio, Comprobante, DocumentoPedido, GrupoPedido, Pedido, PedidoItem } from '../api/tipos'
 import { Aviso, Boton, Campo, Cargando, Etiqueta, Tarjeta } from '../componentes/basicos'
 import { TarjetaCobro } from '../componentes/cobro'
 import { CorregirPedido, HistorialCorrecciones } from '../componentes/correccion'
@@ -15,17 +15,18 @@ import {
   SelectorCategoria,
   SelectorDocumento,
 } from '../componentes/dominio'
-import { TarjetaFactura } from '../componentes/factura'
+import { HojaAnular, TarjetaFactura } from '../componentes/factura'
 import { CambiarLotes } from '../componentes/lotes'
 import { Pantalla } from '../componentes/Pantalla'
 import { useVisorPdf } from '../componentes/useVisorPdf'
 import { compartirODescargar } from '../util/archivos'
-import { facturaVigente } from '../util/facturas'
+import { alCorregir, NOMBRES, notaNoAceptada } from '../util/facturas'
 import { dinero, fechaCorta, leerDecimal, leerEntero, mesAnio, porcentaje as textoPorcentaje, unir, debajoDelCosto } from '../util/formato'
 
 export default function PedidoDetalle() {
   const id = Number(useParams().id)
-  const volver = useSearchParams()[0].get('desde') === 'cobranzas' ? '/cobranzas' : '/pedidos'
+  const desde = useSearchParams()[0].get('desde')
+  const volver = desde === 'cobranzas' ? '/cobranzas' : desde === 'facturas' ? '/facturas' : '/pedidos'
   const [pedido, setPedido] = useState<Pedido>()
   const [categorias, setCategorias] = useState<CategoriaPrecio[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -35,6 +36,8 @@ export default function PedidoDetalle() {
   const [confirmarUnir, setConfirmarUnir] = useState(false)
   const navegar = useNavigate()
   const [corrigiendo, setCorrigiendo] = useState(false)
+  /** La factura que hay que anular para corregir la nota */
+  const [anularParaCorregir, setAnularParaCorregir] = useState<Comprobante | null>(null)
   const [recien, setRecien] = useState<number | null>(null)
   const visorPdf = useVisorPdf()
 
@@ -201,12 +204,14 @@ export default function PedidoDetalle() {
           hoja={hojaPendiente}
           onDespachar={despachar}
           onCorregir={() => {
-            const factura = facturaVigente(pedido)
-            if (factura) {
-              setError(`La nota ya tiene la ${factura.tipo.toLowerCase()} ${factura.numero}: no se puede corregir.`)
-              window.scrollTo({ top: 0, behavior: 'smooth' })
-            } else {
+            const decision = alCorregir(pedido)
+            if (decision.accion === 'corregir') {
               setCorrigiendo(true)
+            } else if (decision.accion === 'anular') {
+              setAnularParaCorregir(decision.factura)
+            } else {
+              setError(decision.mensaje)
+              window.scrollTo({ top: 0, behavior: 'smooth' })
             }
           }}
         />
@@ -240,6 +245,38 @@ export default function PedidoDetalle() {
             facturacion={pedido.facturacion}
             onCambio={async () => setPedido(await pedidos.obtener(pedido.id))}
           />
+        )}
+        {anularParaCorregir && (
+          <HojaAnular
+            comprobante={anularParaCorregir}
+            titulo={`Esta nota ya tiene ${NOMBRES[anularParaCorregir.tipo].toLowerCase()}`}
+            motivoInicial="Corrección de la nota de pedido"
+            boton="Anular y corregir"
+            onCancelar={() => setAnularParaCorregir(null)}
+            onAnulada={async (nota) => {
+              const actualizado = await pedidos.obtener(pedido.id)
+              setPedido(actualizado)
+              setAnularParaCorregir(null)
+              const problema = notaNoAceptada(nota)
+              if (problema) {
+                setError(problema)
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              } else {
+                setError(null)
+                setCorrigiendo(true)
+              }
+            }}
+          >
+            <p className="mt-2 text-slate-700">Para corregirla:</p>
+            <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-slate-700">
+              <li>
+                Se anula la {NOMBRES[anularParaCorregir.tipo].toLowerCase()} {anularParaCorregir.numero} (nota de crédito
+                por {dinero(anularParaCorregir.total)}).
+              </li>
+              <li>Corriges la nota.</li>
+              <li>La facturas de nuevo con el total corregido.</li>
+            </ol>
+          </HojaAnular>
         )}
         {pedido.cobro && <TarjetaCobro pedido={pedido} cobro={pedido.cobro} ocupado={ocupado} aplicar={aplicar} />}
         {pedido.correcciones.length > 0 && <HistorialCorrecciones correcciones={pedido.correcciones} />}

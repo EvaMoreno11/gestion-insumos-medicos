@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.evamoreno.inventario.facturacion.Comprobantes;
 import com.evamoreno.inventario.negocio.NegocioService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,13 +38,15 @@ public class AuthController {
     private final NegocioService negocio;
     private final SecurityContextRepository repositorioDeSesion;
     private final TokenBasedRememberMeServices recordarme;
+    private final Comprobantes comprobantes;
 
     public AuthController(AuthService service, NegocioService negocio, SecurityContextRepository repositorioDeSesion,
-            TokenBasedRememberMeServices recordarme) {
+            TokenBasedRememberMeServices recordarme, Comprobantes comprobantes) {
         this.service = service;
         this.negocio = negocio;
         this.repositorioDeSesion = repositorioDeSesion;
         this.recordarme = recordarme;
+        this.comprobantes = comprobantes;
     }
 
     /**
@@ -57,7 +60,8 @@ public class AuthController {
         boolean autenticado = autenticacion != null && autenticacion.isAuthenticated()
                 && !(autenticacion instanceof AnonymousAuthenticationToken);
         return new AuthDto.Estado(autenticado, autenticado ? autenticacion.getName() : null,
-                service.requiereConfiguracion(), service.requiereCodigo(), negocio.obtener().nombre());
+                service.requiereConfiguracion(), service.requiereCodigo(), negocio.obtener().nombre(),
+                autenticado ? comprobantes.ambiente() : null);
     }
 
     @PostMapping("/login")
@@ -81,7 +85,8 @@ public class AuthController {
         if (r.recordar()) {
             recordarme.loginSuccess(request, response, autenticacion);
         }
-        return new AuthDto.Estado(true, autenticacion.getName(), false, false, negocio.obtener().nombre());
+        return new AuthDto.Estado(true, autenticacion.getName(), false, false, negocio.obtener().nombre(),
+                comprobantes.ambiente());
     }
 
     @PostMapping("/configurar")

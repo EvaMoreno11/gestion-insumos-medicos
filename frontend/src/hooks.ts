@@ -83,13 +83,22 @@ export function usePeriodo(): [ConsultaPeriodo, (consulta: ConsultaPeriodo) => v
   const hasta = params.get('hasta') ?? undefined
   const consulta: ConsultaPeriodo =
     periodo === 'RANGO' && desde && hasta ? { periodo, desde, hasta } : { periodo: periodo === 'RANGO' ? 'MES' : periodo }
+  // Lo demás de la dirección (lo buscado, por ejemplo) se conserva
   const cambiar = (nueva: ConsultaPeriodo) => {
-    const valores: Record<string, string> = { periodo: nueva.periodo }
-    if (nueva.periodo === 'RANGO' && nueva.desde && nueva.hasta) {
-      valores.desde = nueva.desde
-      valores.hasta = nueva.hasta
-    }
-    setParams(valores, { replace: true })
+    setParams(
+      (actual) => {
+        const nuevos = new URLSearchParams(actual)
+        nuevos.set('periodo', nueva.periodo)
+        nuevos.delete('desde')
+        nuevos.delete('hasta')
+        if (nueva.periodo === 'RANGO' && nueva.desde && nueva.hasta) {
+          nuevos.set('desde', nueva.desde)
+          nuevos.set('hasta', nueva.hasta)
+        }
+        return nuevos
+      },
+      { replace: true },
+    )
   }
   const textoParams = new URLSearchParams(
     Object.entries(consulta).filter(([, v]) => v !== undefined) as [string, string][],

@@ -5,6 +5,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
+import com.evamoreno.inventario.common.Pagina;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -21,7 +23,8 @@ public final class FacturacionDto {
     // ------------------------------------------------------------------ configuración
 
     public record Configuracion(Ambiente ambiente, String ruc, String razonSocial, String descripcion, String correo,
-            String serieFactura, String serieBoleta, List<Cuenta> cuentas) {
+            String serieFactura, String serieBoleta, String serieNotaFactura, String serieNotaBoleta,
+            List<Cuenta> cuentas) {
     }
 
     public record ConfiguracionRequest(
@@ -50,7 +53,15 @@ public final class FacturacionDto {
             @Schema(example = "B002")
             @NotNull(message = "La serie es obligatoria")
             @Pattern(regexp = "B[A-Z0-9]{3}", message = "Empieza con B y tiene 4 letras o números, p. ej. B002")
-            String serieBoleta) {
+            String serieBoleta,
+
+            @Schema(description = "Notas de crédito que anulan una factura; si no se envía, no cambia", example = "FC02")
+            @Pattern(regexp = "F[A-Z0-9]{3}", message = "Empieza con F y tiene 4 letras o números, p. ej. FC02")
+            String serieNotaFactura,
+
+            @Schema(description = "Notas de crédito que anulan una boleta; si no se envía, no cambia", example = "BC02")
+            @Pattern(regexp = "B[A-Z0-9]{3}", message = "Empieza con B y tiene 4 letras o números, p. ej. BC02")
+            String serieNotaBoleta) {
     }
 
     /** @param conLogo si tiene el logo del banco; si no, en la factura sale su nombre */
@@ -78,17 +89,49 @@ public final class FacturacionDto {
     /**
      * @param numero  "F002-000012"
      * @param mensaje si se aceptó, las observaciones de SUNAT (null si no hay); si no, por qué no se envió o se rechazó
+     * @param motivo  solo en una nota de crédito: por qué se anuló
      */
     public record Comprobante(Long id, TipoComprobante tipo, String numero, Instant emitidoEn, BigDecimal total,
-            EstadoComprobante estado, String mensaje) {
+            EstadoComprobante estado, String mensaje, String motivo) {
     }
 
     /**
      * La facturación de un pedido despachado con nota.
      *
-     * @param comprobante su factura o boleta (la última, si SUNAT rechazó alguna); null si no se ha facturado
+     * @param comprobante su factura o boleta (la última, si SUNAT rechazó alguna o se anuló); null si no se ha
+     *                    facturado
+     * @param notaCredito la última que anula {@code comprobante}; si SUNAT la aceptó, el comprobante está anulado y el
+     *                    pedido se puede corregir y facturar de nuevo
      */
-    public record DelPedido(Ambiente ambiente, Comprobante comprobante) {
+    public record DelPedido(Ambiente ambiente, Comprobante comprobante, Comprobante notaCredito) {
+    }
+
+    public record AnularRequest(
+            @Schema(description = "Sale en la nota de crédito", example = "El cliente devolvió el pedido")
+            @NotBlank(message = "Escribe el motivo")
+            @Size(max = 250, message = "Máximo 250 caracteres")
+            String motivo) {
+    }
+
+    /**
+     * Un comprobante en la pantalla Facturas.
+     *
+     * @param documento  RUC o DNI del cliente; null si es una boleta sin documento
+     * @param anuladoCon la nota de crédito aceptada que lo anula
+     * @param modifica   en una nota de crédito, la factura o boleta que anula
+     * @param nota       número de la nota de pedido
+     */
+    public record EnLista(Long id, Long pedidoId, TipoComprobante tipo, String numero, Instant emitidoEn,
+            String documento, String cliente, BigDecimal gravada, BigDecimal igv, BigDecimal total,
+            EstadoComprobante estado, String anuladoCon, String modifica, String motivo, String nota) {
+    }
+
+    /**
+     * Los comprobantes de un periodo.
+     *
+     * @param total lo facturado: las notas de crédito restan y los rechazados no cuentan
+     */
+    public record Listado(Ambiente ambiente, BigDecimal total, BigDecimal igv, Pagina<EnLista> comprobantes) {
     }
 
     /**

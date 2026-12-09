@@ -20,6 +20,7 @@ import com.evamoreno.inventario.facturacion.ClienteSunat.Respuesta;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Emisor;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Linea;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Receptor;
+import com.evamoreno.inventario.facturacion.DatosComprobante.Referencia;
 
 /**
  * Envía comprobantes inventados al ambiente de pruebas de SUNAT (sin valor legal) y exige que los acepte sin
@@ -66,10 +67,35 @@ class SunatDePruebasTest {
             muchas.add(new Venta(1 + i % 13, new BigDecimal("0.07").multiply(new BigDecimal(i)).toPlainString()));
         }
         casos.add(caso("factura de 120 productos", TipoComprobante.FACTURA, hoy.plusDays(15), BOTICA, "Unidad", muchas));
+        casos.add(anulada("nota de crédito de una factura al crédito", TipoComprobante.FACTURA, hoy.plusDays(30), BOTICA));
+        casos.add(anulada("nota de crédito de una boleta con DNI", TipoComprobante.BOLETA, null,
+                new Receptor("12345678", "LUIS EJEMPLO DÍAZ", null)));
+        casos.add(anulada("nota de crédito de una boleta sin documento", TipoComprobante.BOLETA, null,
+                new Receptor(null, "CLIENTES VARIOS", null)));
         return casos;
     }
 
     private DynamicTest caso(String nombre, TipoComprobante tipo, LocalDate vence, Receptor receptor, String unidad,
+            List<Venta> ventas) {
+        DatosComprobante datos = datos(tipo, vence, receptor, unidad, ventas);
+        return DynamicTest.dynamicTest(nombre, () -> enviar(nombre, datos));
+    }
+
+    /** Emite una factura o boleta y después la nota de crédito que la anula: SUNAT debe aceptar las dos. */
+    private DynamicTest anulada(String nombre, TipoComprobante tipo, LocalDate vence, Receptor receptor) {
+        DatosComprobante original = datos(tipo, vence, receptor, "Caja", List.of(new Venta(10, "18.50"),
+                new Venta(3, "2.35")));
+        DatosComprobante nota = new DatosComprobante(TipoComprobante.NOTA_CREDITO,
+                tipo == TipoComprobante.FACTURA ? "FC02" : "BC02", ++numero, LocalDate.now(LIMA), LocalTime.now(LIMA),
+                null, EMISOR, receptor, original.lineas(), original.gravada(), original.igv(), original.total(),
+                new Referencia(tipo, original.codigo(), original.fecha(), "El cliente devolvió el pedido"));
+        return DynamicTest.dynamicTest(nombre, () -> {
+            enviar(nombre + " (original)", original);
+            enviar(nombre, nota);
+        });
+    }
+
+    private DatosComprobante datos(TipoComprobante tipo, LocalDate vence, Receptor receptor, String unidad,
             List<Venta> ventas) {
         List<BigDecimal> totales = ventas.stream()
                 .map(v -> new BigDecimal(v.precio()).multiply(new BigDecimal(v.cantidad()))).toList();
@@ -80,23 +106,23 @@ class SunatDePruebasTest {
                     ventas.get(i).cantidad(), new BigDecimal(ventas.get(i).precio()), igv.valores().get(i),
                     totales.get(i)));
         }
-        DatosComprobante datos = new DatosComprobante(tipo, tipo == TipoComprobante.FACTURA ? "F002" : "B002", ++numero,
+        return new DatosComprobante(tipo, tipo == TipoComprobante.FACTURA ? "F002" : "B002", ++numero,
                 LocalDate.now(LIMA), LocalTime.now(LIMA), vence, EMISOR, receptor, lineas, igv.gravada(), igv.igv(),
                 igv.gravada().add(igv.igv()));
-        return DynamicTest.dynamicTest(nombre, () -> {
-            Thread.sleep(3000); // si llegan muy seguidos, el servidor de pruebas responde 401
-            Document xml = ComprobanteXml.generar(datos);
-            certificado().firmar(xml);
-            Respuesta respuesta = sunat.enviar(RUC, tipo, datos.serie(), datos.numero(), Xml.escribir(xml),
-                    false);
-            System.out.println("SUNAT | " + nombre + " | " + switch (respuesta) {
-                case Respuesta.Aceptado a -> "ACEPTADO " + a.mensaje() + " " + a.observaciones();
-                case Respuesta.Rechazado r -> "RECHAZADO " + r.codigo() + " " + r.mensaje();
-                case Respuesta.SinRespuesta s -> "SIN RESPUESTA " + s.motivo();
-            });
-            assertThat(respuesta).isInstanceOfSatisfying(Respuesta.Aceptado.class,
-                    a -> assertThat(a.observaciones()).isEmpty());
+    }
+
+    private void enviar(String nombre, DatosComprobante datos) throws Exception {
+        Thread.sleep(3000); // si llegan muy seguidos, el servidor de pruebas responde 401
+        Document xml = ComprobanteXml.generar(datos);
+        certificado().firmar(xml);
+        Respuesta respuesta = sunat.enviar(RUC, datos.tipo(), datos.serie(), datos.numero(), Xml.escribir(xml), false);
+        System.out.println("SUNAT | " + nombre + " | " + switch (respuesta) {
+            case Respuesta.Aceptado a -> "ACEPTADO " + a.mensaje() + " " + a.observaciones();
+            case Respuesta.Rechazado r -> "RECHAZADO " + r.codigo() + " " + r.mensaje();
+            case Respuesta.SinRespuesta s -> "SIN RESPUESTA " + s.motivo();
         });
+        assertThat(respuesta).isInstanceOfSatisfying(Respuesta.Aceptado.class,
+                a -> assertThat(a.observaciones()).isEmpty());
     }
 
     private static FirmaDigital certificado() throws IOException {
