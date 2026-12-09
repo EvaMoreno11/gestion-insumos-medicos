@@ -36,6 +36,7 @@ import com.evamoreno.inventario.common.SolicitudInvalidaException;
 import com.evamoreno.inventario.common.TextoBusqueda;
 import com.evamoreno.inventario.compra.RecordatorioCompra;
 import com.evamoreno.inventario.compra.RecordatoriosDeCompra;
+import com.evamoreno.inventario.negocio.LogoService;
 import com.evamoreno.inventario.negocio.NegocioDto;
 import com.evamoreno.inventario.negocio.NegocioService;
 import com.evamoreno.inventario.pedido.PedidoDto.ActualizarRequest;
@@ -103,6 +104,7 @@ public class PedidoService {
     private final MovimientoRepository movimientos;
     private final CategoriaPrecioService categoriasPrecio;
     private final NegocioService negocio;
+    private final LogoService logo;
     private final CostosDePedidos costos;
     private final PreciosEspeciales preciosEspeciales;
     private final RecordatoriosDeCompra recordatoriosDeCompra;
@@ -110,7 +112,7 @@ public class PedidoService {
 
     public PedidoService(PedidoRepository pedidos, ClienteRepository clientes, ProductoRepository productos,
             StockService stock, MovimientoService movimientoService, MovimientoRepository movimientos,
-            CategoriaPrecioService categoriasPrecio, NegocioService negocio, CostosDePedidos costos,
+            CategoriaPrecioService categoriasPrecio, NegocioService negocio, LogoService logo, CostosDePedidos costos,
             PreciosEspeciales preciosEspeciales, RecordatoriosDeCompra recordatoriosDeCompra, Clock clock) {
         this.pedidos = pedidos;
         this.clientes = clientes;
@@ -120,6 +122,7 @@ public class PedidoService {
         this.movimientos = movimientos;
         this.categoriasPrecio = categoriasPrecio;
         this.negocio = negocio;
+        this.logo = logo;
         this.costos = costos;
         this.preciosEspeciales = preciosEspeciales;
         this.recordatoriosDeCompra = recordatoriosDeCompra;
@@ -1067,7 +1070,8 @@ public class PedidoService {
                 pedido.getCliente().getNombre(), pedido.getCliente().getRucDni(), local.getNombre(), local.getDireccion(),
                 NotaPedido.unir(local.getContacto(), local.getTelefono()),
                 LocalDate.ofInstant(momento, clock.getZone()), filas, total(pedido), archivo,
-                pedido.getEstado() == EstadoPedido.BORRADOR, false, hoja);
+                pedido.getEstado() == EstadoPedido.BORRADOR, false, hoja,
+                hoja == NotaPedido.Hoja.ALISTAR ? null : logo.obtener()); // la hoja para alistar es interna: sin logo
     }
 
     private static String vencimiento(Lote lote) {

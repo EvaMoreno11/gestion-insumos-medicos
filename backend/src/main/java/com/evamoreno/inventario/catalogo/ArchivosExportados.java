@@ -1,6 +1,5 @@
 package com.evamoreno.inventario.catalogo;
 
-import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -13,20 +12,15 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.openpdf.text.Document;
 import org.openpdf.text.Element;
 import org.openpdf.text.Font;
-import org.openpdf.text.FontFactory;
-import org.openpdf.text.HeaderFooter;
-import org.openpdf.text.PageSize;
 import org.openpdf.text.Paragraph;
-import org.openpdf.text.Phrase;
-import org.openpdf.text.Rectangle;
 import org.openpdf.text.pdf.PdfPCell;
 import org.openpdf.text.pdf.PdfPTable;
-import org.openpdf.text.pdf.PdfWriter;
 
 import com.evamoreno.inventario.catalogo.Exportaciones.Catalogo;
 import com.evamoreno.inventario.catalogo.Exportaciones.Grupo;
 import com.evamoreno.inventario.catalogo.Exportaciones.Inventario;
 import com.evamoreno.inventario.catalogo.Exportaciones.Item;
+import com.evamoreno.inventario.common.EstiloPdf;
 
 /** Dibuja el inventario completo (Excel) y el catálogo para clientes (Excel y PDF). */
 final class ArchivosExportados {
@@ -99,14 +93,12 @@ final class ArchivosExportados {
             hoja.lineaSuelta(catalogo.negocio(), 15, true);
             hoja.lineaSuelta(catalogo.negocioContacto(), 10, false);
             hoja.saltarFila();
-            hoja.lineaSuelta(titulo(catalogo), 12, true);
+            hoja.lineaSuelta(catalogo.conPrecios() ? "LISTA DE PRECIOS" : "CATÁLOGO DE PRODUCTOS", 12, true);
             hoja.lineaSuelta(subtitulo(catalogo), 10, false);
             hoja.saltarFila();
             int titulos = hoja.filaActual();
             int columnas = catalogo.conPrecios() ? 4 : 3;
-            hoja.titulos(catalogo.conPrecios()
-                    ? new String[] { "DESCRIPCIÓN", "PRESENTACIÓN", "LABORATORIO", "PRECIO (inc. IGV)" }
-                    : new String[] { "DESCRIPCIÓN", "PRESENTACIÓN", "LABORATORIO" },
+            hoja.titulos(titulos(catalogo),
                     catalogo.conPrecios() ? new double[] { 46, 18, 18, 14 } : new double[] { 50, 20, 20 });
             for (Grupo g : catalogo.grupos()) {
                 hoja.filaDeGrupo(g.categoria().toUpperCase(Locale.ROOT), columnas);
@@ -133,80 +125,50 @@ final class ArchivosExportados {
 
     // ================================================================== catálogo (PDF)
 
-    private static final Color AZUL = new Color(0x1F, 0x4E, 0x79);
-    private static final Color GRIS_CLARO = new Color(0xF2, 0xF2, 0xF2);
-    private static final Color GRIS_BORDE = new Color(0xA6, 0xA6, 0xA6);
-    private static final Color GRIS_TEXTO = new Color(0x59, 0x59, 0x59);
-    private static final Font NEGOCIO = fuente(15, Font.BOLD, AZUL);
-    private static final Font PEQUENA_GRIS = fuente(9, Font.NORMAL, GRIS_TEXTO);
-    private static final Font TITULO = fuente(13, Font.BOLD, Color.BLACK);
-    private static final Font NORMAL = fuente(10, Font.NORMAL, Color.BLACK);
-    private static final Font TITULO_TABLA = fuente(8, Font.BOLD, Color.WHITE);
-    private static final Font CATEGORIA = fuente(10, Font.BOLD, Color.BLACK);
-    private static final Font CELDA = fuente(9.5f, Font.NORMAL, Color.BLACK);
-
     static byte[] catalogoPdf(Catalogo catalogo) {
         ByteArrayOutputStream salida = new ByteArrayOutputStream();
-        Document documento = new Document(PageSize.A4, 32, 32, 36, 42);
-        PdfWriter.getInstance(documento, salida);
-        HeaderFooter pie = new HeaderFooter(new Phrase("Página ", PEQUENA_GRIS), true);
-        pie.setAlignment(Element.ALIGN_CENTER);
-        pie.setBorder(Rectangle.NO_BORDER);
-        documento.setFooter(pie);
-
+        Document documento = EstiloPdf.documento(salida);
         documento.open();
-        documento.add(new Paragraph(catalogo.negocio(), NEGOCIO));
-        if (!catalogo.negocioContacto().isBlank()) {
-            documento.add(new Paragraph(catalogo.negocioContacto(), PEQUENA_GRIS));
-        }
-        Paragraph titulo = new Paragraph(titulo(catalogo), TITULO);
-        titulo.setSpacingBefore(12);
-        documento.add(titulo);
-        Paragraph subtitulo = new Paragraph(subtitulo(catalogo), NORMAL);
-        subtitulo.setSpacingAfter(10);
+        documento.add(EstiloPdf.encabezado(catalogo.logo(), catalogo.negocio(), catalogo.negocioDireccion(),
+                catalogo.negocioTelefono(), catalogo.conPrecios() ? "LISTA DE PRECIOS" : "CATÁLOGO", null));
+        Paragraph subtitulo = new Paragraph(subtitulo(catalogo), EstiloPdf.CELDA);
+        subtitulo.setSpacingAfter(7);
         documento.add(subtitulo);
 
         float[] anchos = catalogo.conPrecios() ? new float[] { 50, 18, 18, 14 } : new float[] { 56, 22, 22 };
-        PdfPTable tabla = new PdfPTable(anchos);
-        tabla.setWidthPercentage(100);
-        tabla.setHeaderRows(1);
-        String[] titulos = catalogo.conPrecios()
-                ? new String[] { "DESCRIPCIÓN", "PRESENTACIÓN", "LABORATORIO", "PRECIO (inc. IGV)" }
-                : new String[] { "DESCRIPCIÓN", "PRESENTACIÓN", "LABORATORIO" };
-        for (String t : titulos) {
-            PdfPCell celda = celda(t, TITULO_TABLA, Element.ALIGN_CENTER);
-            celda.setBackgroundColor(AZUL);
-            tabla.addCell(celda);
-        }
+        PdfPTable tabla = EstiloPdf.tabla(anchos, titulos(catalogo));
         for (Grupo g : catalogo.grupos()) {
-            PdfPCell categoria = celda(g.categoria().toUpperCase(Locale.ROOT), CATEGORIA, Element.ALIGN_LEFT);
-            categoria.setColspan(anchos.length);
-            categoria.setBackgroundColor(GRIS_CLARO);
-            tabla.addCell(categoria);
+            aTodoElAncho(tabla, g.categoria().toUpperCase(Locale.ROOT), EstiloPdf.CELDA_NEGRITA, Element.ALIGN_LEFT);
             for (Item item : g.items()) {
-                tabla.addCell(celda(item.nombre(), CELDA, Element.ALIGN_LEFT));
-                tabla.addCell(celda(item.presentacion(), CELDA, Element.ALIGN_LEFT));
-                tabla.addCell(celda(item.marca(), CELDA, Element.ALIGN_LEFT));
+                tabla.addCell(EstiloPdf.celda(item.nombre(), EstiloPdf.CELDA, Element.ALIGN_LEFT));
+                tabla.addCell(EstiloPdf.celda(item.presentacion(), EstiloPdf.CELDA, Element.ALIGN_LEFT));
+                tabla.addCell(EstiloPdf.celda(item.marca(), EstiloPdf.CELDA, Element.ALIGN_LEFT));
                 if (catalogo.conPrecios()) {
-                    tabla.addCell(celda(item.precio() == null ? SIN_PRECIO : dinero(item.precio()), CELDA,
-                            Element.ALIGN_RIGHT));
+                    tabla.addCell(EstiloPdf.celda(item.precio() == null ? SIN_PRECIO : dinero(item.precio()),
+                            EstiloPdf.CELDA, Element.ALIGN_RIGHT));
                 }
             }
         }
         if (catalogo.grupos().isEmpty()) {
-            PdfPCell vacio = celda("No hay productos para mostrar.", CELDA, Element.ALIGN_CENTER);
-            vacio.setColspan(anchos.length);
-            tabla.addCell(vacio);
+            aTodoElAncho(tabla, "No hay productos para mostrar.", EstiloPdf.CELDA, Element.ALIGN_CENTER);
         }
         documento.add(tabla);
         documento.close();
         return salida.toByteArray();
     }
 
+    private static void aTodoElAncho(PdfPTable tabla, String texto, Font fuente, int alineacion) {
+        PdfPCell celda = EstiloPdf.celda(texto, fuente, alineacion);
+        celda.setColspan(tabla.getNumberOfColumns());
+        tabla.addCell(celda);
+    }
+
     // ================================================================== utilidades
 
-    private static String titulo(Catalogo catalogo) {
-        return catalogo.conPrecios() ? "LISTA DE PRECIOS" : "CATÁLOGO DE PRODUCTOS";
+    private static String[] titulos(Catalogo catalogo) {
+        return catalogo.conPrecios()
+                ? new String[] { "DESCRIPCIÓN", "PRESENTACIÓN", "LABORATORIO", "PRECIO (inc. IGV)" }
+                : new String[] { "DESCRIPCIÓN", "PRESENTACIÓN", "LABORATORIO" };
     }
 
     private static String subtitulo(Catalogo catalogo) {
@@ -222,21 +184,7 @@ final class ArchivosExportados {
         return salida.toByteArray();
     }
 
-    private static PdfPCell celda(String texto, Font fuente, int alineacion) {
-        PdfPCell celda = new PdfPCell(new Phrase(texto == null ? "" : texto, fuente));
-        celda.setHorizontalAlignment(alineacion);
-        celda.setVerticalAlignment(Element.ALIGN_MIDDLE);
-        celda.setMinimumHeight(20f);
-        celda.setPadding(4);
-        celda.setBorderColor(GRIS_BORDE);
-        return celda;
-    }
-
     private static String dinero(BigDecimal valor) {
         return "S/ " + String.format(Locale.US, "%,.2f", valor);
-    }
-
-    private static Font fuente(float tamano, int estilo, Color color) {
-        return FontFactory.getFont(FontFactory.HELVETICA, tamano, estilo, color);
     }
 }

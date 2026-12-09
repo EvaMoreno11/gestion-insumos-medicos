@@ -3,6 +3,9 @@ package com.evamoreno.inventario.catalogo;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Contenido de los archivos que se exportan, listo para dibujarse en Excel o PDF. */
 public final class Exportaciones {
@@ -39,10 +42,17 @@ public final class Exportaciones {
      * Catálogo para mandar a los clientes: productos activos con stock mínimo, agrupados por categoría.
      * Nunca lleva costos, porcentajes ni cantidades.
      *
+     * @param logo    logo del negocio en PNG, para el PDF; null si no hay
      * @param cliente null = catálogo sin precios; si no, lista de precios para ese cliente
      */
-    public record Catalogo(String negocio, String negocioContacto, String cliente, LocalDate fecha,
-            List<Grupo> grupos, String nombreArchivo) {
+    public record Catalogo(byte[] logo, String negocio, String negocioDireccion, String negocioTelefono, String cliente,
+            LocalDate fecha, List<Grupo> grupos, String nombreArchivo) {
+
+        /** "Av. Principal 123 · Tel. 987 654 321" (solo lo que exista). */
+        public String negocioContacto() {
+            return Stream.of(negocioDireccion, negocioTelefono == null ? null : "Tel. " + negocioTelefono)
+                    .filter(Objects::nonNull).collect(Collectors.joining(" · "));
+        }
 
         public boolean conPrecios() {
             return cliente != null;

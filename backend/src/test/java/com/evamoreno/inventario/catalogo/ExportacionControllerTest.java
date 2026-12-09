@@ -115,7 +115,7 @@ class ExportacionControllerTest extends IntegracionTest {
     @Test
     void catalogoSinPreciosSoloConLosProductosQueTienenMinimo() throws Exception {
         String texto = pdf(descargar("/catalogo.pdf"));
-        assertThat(texto).contains("Distribuidora Demo", "CATÁLOGO DE PRODUCTOS", "Actualizado al 15/06/2026",
+        assertThat(texto).contains("Distribuidora Demo", "CATÁLOGO", "Actualizado al 15/06/2026",
                 "JERINGAS", "Jeringa 5 ml", "OTROS", "Guantes M");
         assertThat(texto).doesNotContain("Lima de uñas", "Producto viejo", "S/", "PRECIO", "Consultar");
 

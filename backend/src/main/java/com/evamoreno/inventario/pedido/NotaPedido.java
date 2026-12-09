@@ -15,11 +15,12 @@ import java.util.List;
  * @param soloTabla true: se dibuja solo la tabla con el total (sin negocio, cliente, fecha ni número);
  *                  en ese caso los datos del encabezado van vacíos
  * @param hoja      qué documento es (nota, cotización o para alistar)
+ * @param logo      logo del negocio en PNG, para el PDF; null si no hay o si el documento va sin él
  */
 public record NotaPedido(String negocio, String negocioDireccion, String negocioTelefono, String numero,
         String cliente, String clienteDocumento, String local, String puntoLlegada, String contacto, LocalDate fecha,
         List<Fila> filas,
-        BigDecimal total, String nombreArchivo, boolean borrador, boolean soloTabla, Hoja hoja) {
+        BigDecimal total, String nombreArchivo, boolean borrador, boolean soloTabla, Hoja hoja, byte[] logo) {
 
     /** En la hoja para alistar, lo que va en la columna Lote de las unidades que todavía no hay. */
     static final String FALTA = "FALTA";
@@ -38,7 +39,7 @@ public record NotaPedido(String negocio, String negocioDireccion, String negocio
     static NotaPedido soloTabla(List<Fila> filas, BigDecimal total, String nombreArchivo, boolean borrador,
             Hoja hoja) {
         return new NotaPedido(null, null, null, null, null, null, null, null, null, null, filas, total,
-                nombreArchivo, borrador, true, hoja);
+                nombreArchivo, borrador, true, hoja, null);
     }
 
     /**
@@ -51,10 +52,10 @@ public record NotaPedido(String negocio, String negocioDireccion, String negocio
             String vencimiento, int cantidad, BigDecimal precio, BigDecimal total) {
     }
 
-    /** "RUC:" si tiene 11 dígitos, "DNI:" si tiene 8; si no, "RUC/DNI:". */
+    /** "RUC" si tiene 11 dígitos, "DNI" si tiene 8; si no, "RUC/DNI". */
     public String etiquetaDocumento() {
         String digitos = clienteDocumento == null ? "" : clienteDocumento.replaceAll("\\D", "");
-        return digitos.length() == 11 ? "RUC:" : digitos.length() == 8 ? "DNI:" : "RUC/DNI:";
+        return digitos.length() == 11 ? "RUC" : digitos.length() == 8 ? "DNI" : "RUC/DNI";
     }
 
     public boolean esBorrador() {
