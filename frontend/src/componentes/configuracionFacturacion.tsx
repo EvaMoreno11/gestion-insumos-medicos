@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { mensajeDe } from '../api/http'
 import { facturacion, type DatosCuenta } from '../api/recursos'
-import type { ConfiguracionFacturacion as Configuracion, CuentaBancaria } from '../api/tipos'
+import type { CertificadoDigital, ConfiguracionFacturacion as Configuracion, CuentaBancaria } from '../api/tipos'
+import { avisoCertificado } from '../util/facturas'
 import { Aviso, Boton, Campo, Etiqueta, Tarjeta } from './basicos'
 
 /**
@@ -67,6 +68,7 @@ function DatosFacturacion({
         {configuracion.ambiente === 'PRUEBAS' && <Etiqueta color="gris">Prueba</Etiqueta>}
       </div>
       <p className="mb-3 text-sm text-slate-500">Con estos datos salen las facturas y boletas.</p>
+      {configuracion.certificado && <Certificado certificado={configuracion.certificado} />}
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -157,6 +159,18 @@ function DatosFacturacion({
         </Boton>
       </form>
     </Tarjeta>
+  )
+}
+
+/** Hasta cuándo vale el certificado digital; un mes antes de que venza, un aviso. */
+function Certificado({ certificado }: { certificado: CertificadoDigital }) {
+  const aviso = avisoCertificado(certificado)
+  return aviso.tipo === 'normal' ? (
+    <p className="mb-3 text-sm text-slate-600">{aviso.texto}</p>
+  ) : (
+    <div className="mb-3">
+      <Aviso tipo={aviso.tipo}>{aviso.texto}</Aviso>
+    </div>
   )
 }
 

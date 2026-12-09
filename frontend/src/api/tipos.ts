@@ -889,8 +889,18 @@ export interface CuentaBancaria {
   conLogo: boolean
 }
 
+/** Hasta cuándo vale el certificado digital (dura 3 años) */
+export interface CertificadoDigital {
+  /** El último día en que vale; null si no se pudo abrir */
+  vence: string | null
+  /** Por qué no se pudo abrir: falta, o la contraseña no es la suya */
+  problema: string | null
+}
+
 export interface ConfiguracionFacturacion {
   ambiente: AmbienteFacturacion
+  /** null si la facturación está apagada */
+  certificado: CertificadoDigital | null
   ruc: string | null
   razonSocial: string | null
   descripcion: string | null
@@ -901,4 +911,44 @@ export interface ConfiguracionFacturacion {
   serieNotaFactura: string
   serieNotaBoleta: string
   cuentas: CuentaBancaria[]
+}
+
+// ------------------------------------------------------------------ consulta pública de comprobantes
+
+/** Quién emite: sale arriba en la página de consulta (null si aún no se llenan los datos de facturación) */
+export interface EmisorPublico {
+  razonSocial: string | null
+  ruc: string | null
+}
+
+/** Los 4 datos que el cliente copia de su comprobante */
+export interface DatosConsulta {
+  /** "F002-000123" */
+  numero: string
+  /** aaaa-mm-dd */
+  fecha: string
+  total: string
+  /** RUC o DNI; vacío si es una boleta sin documento */
+  documento: string
+}
+
+/** Lo que ve el cliente de su comprobante */
+export interface ComprobanteConsultado {
+  tipo: TipoComprobante
+  numero: string
+  /** PRUEBAS si es de prueba (sin valor legal) */
+  ambiente: AmbienteFacturacion
+  /** Día de emisión (aaaa-mm-dd) */
+  fecha: string
+  /** RUC o DNI del cliente; null si es una boleta sin documento */
+  documento: string | null
+  cliente: string
+  total: number
+  /** Nunca RECHAZADO: esos no se encuentran */
+  estado: EstadoComprobante
+  /** La nota de crédito aceptada que lo anula, y su fecha */
+  anuladoCon: string | null
+  anuladoEl: string | null
+  /** En una nota de crédito: la factura o boleta que anula */
+  modifica: string | null
 }
