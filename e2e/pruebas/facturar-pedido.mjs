@@ -1,5 +1,5 @@
 // Facturar un pedido despachado en un iPhone emulado, con un SUNAT de mentira en esta computadora (puerto 8099);
-// anular la factura con una nota de crédito, facturar de nuevo y descargar el .zip de Facturas.
+// anular la factura con una nota de crédito, facturar de nuevo, descargar el .zip de Facturas y consultarla sin cuenta.
 // La app debe estar en modo PRUEBAS y apuntar a él: SUNAT_AMBIENTE=PRUEBAS y
 // SUNAT_URL_ENVIO=http://localhost:8099/envio. Si la facturación está apagada, solo revisa que no se vea nada.
 import fs from 'node:fs'
@@ -144,7 +144,8 @@ export default async function prueba(navegador) {
     await p.getByLabel('Descripción del negocio').fill('Venta de insumos de ejemplo')
     await p.getByRole('button', { name: 'Guardar datos de facturación' }).click()
     await p.getByText('Datos de facturación guardados.').waitFor()
-    ok('en Configuración se escriben el RUC y la razón social')
+    await p.getByText(/^Certificado digital: vale hasta el \d\d\/\d\d\/\d{4}$/).waitFor()
+    ok('en Configuración se escriben el RUC y la razón social, y se ve hasta cuándo vale el certificado')
 
     const cuentas = await api('/api/facturacion')
     for (const c of cuentas.cuentas) await api(`/api/facturacion/cuentas/${c.id}`, 'DELETE')
@@ -285,6 +286,49 @@ export default async function prueba(navegador) {
       if (!contenido.includes(parte)) throw new Error(`el .zip no tiene ${parte}`)
     }
     ok(`"Descargar" baja ${descarga.suggestedFilename()} con el registro de ventas, PDF, XML y constancias`)
+
+    // ---------------------------------------------------------------- Consulta pública, sin cuenta
+    const hoy = new Date().toLocaleDateString('en-CA') // aaaa-mm-dd
+    const delCliente = (await api(`/api/facturacion/comprobantes?desde=${hoy}&hasta=${hoy}&buscar=${ruc}`)).comprobantes.contenido
+    const datosDe = (n) => delCliente.find((c) => c.numero === n)
+    const publico = await navegador.newContext({ ...devices['iPhone 14'], deviceScaleFactor: 1, locale: 'es-PE' })
+    const c = await publico.newPage()
+    c.setDefaultTimeout(20000)
+    c.on('pageerror', (e) => errores.push(String(e)))
+    const consultar = async (n, total = datosDe(n).total) => {
+      await c.getByLabel('Número').fill(n.toLowerCase())
+      await c.getByLabel('Fecha de emisión').fill(hoy)
+      await c.getByLabel('Total (S/)').fill(String(total))
+      await c.getByLabel('Tu RUC o DNI').fill(ruc)
+      await c.getByRole('button', { name: 'Consultar' }).click()
+    }
+    await c.goto(`${BASE}/consulta`)
+    await c.getByRole('heading', { name: 'Consulta tu comprobante' }).waitFor()
+    await c.getByText('RUC 20000000001').waitFor()
+    await consultar(nueva)
+    await c.getByText('Aceptada por SUNAT').waitFor()
+    await c.getByText(nueva, { exact: true }).waitFor()
+    await c.getByText(`RUC ${ruc}`).waitFor()
+    await c.screenshot({ path: path.join(DIR, 'consulta-aceptada.png'), fullPage: true })
+    const [pdf] = await Promise.all([c.waitForEvent('download'), c.getByRole('link', { name: 'Descargar PDF' }).click()])
+    if (pdf.suggestedFilename() !== `20000000001-01-${nueva}.pdf`) throw new Error(pdf.suggestedFilename())
+    const [xml] = await Promise.all([c.waitForEvent('download'), c.getByRole('link', { name: 'Descargar XML' }).click()])
+    if (!fs.readFileSync(await xml.path(), 'utf8').includes(nueva)) throw new Error('el XML no es de la factura')
+    ok(`sin cuenta, el cliente consulta ${nueva} con sus 4 datos y descarga el PDF y el XML`)
+
+    await c.getByRole('button', { name: 'Consultar otro' }).click()
+    await consultar(numero)
+    await c.getByText(`Anulada con la nota de crédito ${notaCredito}`).waitFor()
+    await c.screenshot({ path: path.join(DIR, 'consulta-anulada.png'), fullPage: true })
+    await c.getByRole('button', { name: 'Consultar otro' }).click()
+    await consultar(nueva, datosDe(nueva).total + 1)
+    await c.getByText('No encontramos un comprobante con esos datos.').waitFor()
+    ok('la anulada dice con qué nota de crédito; con un dato equivocado no dice cuál')
+
+    await c.goto(`${BASE}/facturas`)
+    await c.getByText('Inicia sesión para continuar').waitFor()
+    await publico.close()
+    ok('sin cuenta, el resto de la app pide la contraseña')
 
     await p.goto(`${BASE}/pedidos/${(await despachado('NOTA')).id}/facturar`)
     await p.getByText('BOTICA EL EJEMPLO S.A.C.').waitFor()
