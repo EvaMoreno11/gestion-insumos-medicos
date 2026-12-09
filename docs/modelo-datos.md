@@ -241,6 +241,10 @@ stateDiagram-v2
 
 `GET /api/pedidos/{id}/nota.pdf` y `/nota.xlsx` generan el mismo documento (`NotaPedido`) en dos formatos. Cuando un ítem salió de varios lotes hay **una fila por lote**. No incluye costo, porcentaje ni categoría del cliente. Los datos del encabezado (nombre, dirección y teléfono del negocio) se guardan en la tabla `negocio` y se editan por API: no están en el código.
 
+El **logo** va aparte, en `negocio_logo` (una sola fila con la imagen), porque Render no guarda archivos entre publicaciones. Al subirlo se reduce a 900 × 450 px como máximo y se guarda en PNG. Sale en el PDF de la nota, la cotización y el catálogo; no en "Solo tabla", "Para alistar" ni los Excel. Si no hay logo, el documento sale igual, sin él.
+
+Todos los PDF comparten el estilo de `EstiloPdf` (blanco y negro, líneas finas, recuadros redondeados), y los Excel siguen el mismo. Como los documentos se generan al abrirlos, un pedido ya despachado también sale con el logo y el estilo actuales.
+
 Un pedido pendiente no tiene nota, sino dos PDF con el mismo diseño:
 
 - `GET /api/pedidos/{id}/alistar.pdf`, **Para alistar** (uso interno): una fila por lote que le toca (los mismos que saldrán al despachar), una fila con **FALTA** en la columna Lote por lo que todavía no hay, y los ítems a mano con su cantidad y sin lote. No lleva precios ni total, y siempre lleva el encabezado.

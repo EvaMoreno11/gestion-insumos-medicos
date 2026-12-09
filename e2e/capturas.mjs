@@ -132,7 +132,7 @@ for (const [indice, [meses, cliente, items, pago]] of historia.entries()) {
     const { saldo } = (await api(`/api/pedidos/${pedido.id}`)).cobro
     // Pagan unas semanas después del despacho; el pago "a cuenta" es de hoy
     const [{ fecha }] = await sql(
-      `SELECT to_char(LEAST((despachado_en AT TIME ZONE 'America/Lima')::date + $2::int, current_date), 'YYYY-MM-DD') AS fecha
+      `SELECT to_char(LEAST((despachado_en AT TIME ZONE 'America/Lima')::date + $2::int, (now() AT TIME ZONE 'America/Lima')::date), 'YYYY-MM-DD') AS fecha
        FROM pedido WHERE id = $1`,
       [pedido.id, pago === 'pagado' ? 25 : 365],
     )

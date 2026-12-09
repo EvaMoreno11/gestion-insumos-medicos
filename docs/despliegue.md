@@ -35,7 +35,7 @@ Cada vez que se fusiona un PR en `main` y **pasan las pruebas de GitHub**, Rende
 ## 3. Primera vez en la app
 
 1. Abre la dirección. La app pide **crear la cuenta**: escribe el código de configuración, el usuario y la contraseña.
-2. **Configuración → Datos del negocio:** nombre, dirección y teléfono.
+2. **Configuración → Datos del negocio:** nombre, dirección y teléfono. Más abajo, en **Logo**, se sube el logo en PNG o JPG (opcional).
 3. **Configuración → Numeración:** serie `0002`, siguiente número `1` (la primera nota será 0002-000001).
 4. **Configuración → Importar inventario o clientes**, mejor desde la computadora donde están los Excel:
    1. **Inventario:** elige `inventario.xlsx` → **Validar** → si no hay errores, **Importar**. Se importa **una sola vez**.
