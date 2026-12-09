@@ -23,14 +23,14 @@ export function AvisosProvider({ children }: { children: ReactNode }) {
     ultima.current = Date.now()
     // Sin cancelar al cambiar de pantalla: el proveedor sigue montado y los contadores llegan igual
     void Promise.allSettled([
-      pedidos.listar('BORRADOR', 1),
+      pedidos.cuantosPendientes(),
       pedidos.porComprar(),
       cobranzas.obtener(),
       proveedores.resumen(),
       Promise.all([alertas.stockBajo(), alertas.porVencer(), alertas.vencidos()]),
     ]).then(([pendientes, porComprar, cobros, deudas, listas]) => {
       setAvisos({
-        pendientes: pendientes.status === 'fulfilled' ? pendientes.value.totalElementos : undefined,
+        pendientes: pendientes.status === 'fulfilled' ? pendientes.value : undefined,
         porComprar:
           porComprar.status === 'fulfilled'
             ? porComprar.value.productos.length + porComprar.value.noRegistrados.length

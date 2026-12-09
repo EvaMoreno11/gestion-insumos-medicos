@@ -91,9 +91,9 @@ function Pendientes() {
           <Aviso tipo="error">{error}</Aviso>
         </div>
       )}
-      {lista.datos && lista.datos.contenido.length === 0 && <Vacio>No hay pedidos pendientes.</Vacio>}
+      {lista.datos?.length === 0 && <Vacio>No hay pedidos pendientes.</Vacio>}
       <ul className="space-y-2 lg:mx-auto lg:max-w-3xl">
-        {(lista.datos?.contenido ?? []).map((p, i) => (
+        {lista.datos?.map((p, i) => (
           <li key={p.id}>
             <TarjetaPedido
               pedido={p}
@@ -125,10 +125,10 @@ function ListaSimple({ estado }: { estado: EstadoPedido }) {
   const { datos, cargando, error } = useCarga(() => pedidos.listar(estado), estado)
   return (
     <EstadoCarga cargando={cargando} error={error} hayDatos={datos !== undefined}>
-      {datos && datos.contenido.length === 0 && (
+      {datos?.length === 0 && (
         <Vacio>{estado === 'BORRADOR' ? 'No hay pedidos pendientes.' : 'No hay pedidos en esta lista.'}</Vacio>
       )}
-      <ListaDePedidos pedidos={datos?.contenido ?? []} />
+      <ListaDePedidos pedidos={datos ?? []} />
     </EstadoCarga>
   )
 }
