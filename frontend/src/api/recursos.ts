@@ -62,19 +62,21 @@ export const categorias = {
   eliminar: (id: number) => api<void>(`/api/categorias/${id}`, { metodo: 'DELETE' }),
 }
 
+/** Une todas las páginas de una lista. La API da como máximo 100 por página: hay que pedirlas con ese tamaño. */
+async function todas<T>(cargar: (pagina: number) => Promise<Pagina<T>>): Promise<T[]> {
+  const primera = await cargar(0)
+  const resto = await Promise.all(Array.from({ length: Math.max(0, primera.totalPaginas - 1) }, (_, i) => cargar(i + 1)))
+  return [primera, ...resto].flatMap((p) => p.contenido)
+}
+
 export const categoriasPrecio = {
   listar: () => api<CategoriaPrecio[]>('/api/categorias-precio'),
 }
 
 export const clientes = {
-  /** Todos los que coinciden (sin texto, todos los clientes). La API los da de 100 en 100 */
-  buscar: async (buscar: string): Promise<ClienteResumen[]> => {
-    const pagina = (n: number) =>
-      api<Pagina<ClienteResumen>>('/api/clientes', { params: { buscar, tamano: 100, pagina: n } })
-    const primera = await pagina(0)
-    const resto = await Promise.all(Array.from({ length: Math.max(0, primera.totalPaginas - 1) }, (_, i) => pagina(i + 1)))
-    return [primera, ...resto].flatMap((p) => p.contenido)
-  },
+  /** Todos los que coinciden (sin texto, todos los clientes) */
+  buscar: (buscar: string) =>
+    todas((pagina) => api<Pagina<ClienteResumen>>('/api/clientes', { params: { buscar, pagina, tamano: 100 } })),
   obtener: (id: number) => api<ClienteDetalle>(`/api/clientes/${id}`),
   /** Productos que se le vendieron (pedidos despachados), primero lo comprado más recientemente */
   productos: (id: number, filtro: { buscar?: string; pagina?: number }) =>
@@ -140,8 +142,11 @@ export interface ItemCambio {
 }
 
 export const pedidos = {
-  listar: (estado: EstadoPedido, tamano = 50) =>
-    api<Pagina<PedidoResumen>>('/api/pedidos', { params: { estado, tamano } }),
+  /** Todos los pedidos en ese estado: los pendientes en el orden de la fila; los demás, del más nuevo al más antiguo */
+  listar: (estado: EstadoPedido) =>
+    todas((pagina) => api<Pagina<PedidoResumen>>('/api/pedidos', { params: { estado, pagina, tamano: 100 } })),
+  cuantosPendientes: async () =>
+    (await api<Pagina<PedidoResumen>>('/api/pedidos', { params: { estado: 'BORRADOR', tamano: 1 } })).totalElementos,
   /** Despachados por fecha de despacho; sin fechas busca en todo el historial. Fechas en aaaa-mm-dd, inclusive */
   despachados: (filtro: { buscar?: string; desde?: string | null; hasta?: string | null; pagina?: number }) =>
     api<Despachados>('/api/pedidos/despachados', { params: { ...filtro, tamano: 50 } }),

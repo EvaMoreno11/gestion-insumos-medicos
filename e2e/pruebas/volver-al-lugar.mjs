@@ -1,6 +1,7 @@
 // Volver al mismo lugar: al regresar de un detalle, la pantalla queda donde estaba (lo que se había bajado, "Ver más",
 // el día desplegado y la búsqueda). Además: los clientes numerados del 1 al n (todos, aunque sean más de 100) y la
-// ganancia de los productos más vendidos, con Ventas | Ganancia y "Ver 10 más".
+// ganancia de los productos más vendidos, con Ventas | Ganancia y "Ver 10 más". Y en Pedidos se ven todos los
+// pendientes y anulados, aunque sean más de 100.
 import path from 'node:path'
 import { devices } from 'playwright-core'
 import { BASE, entrar, sql, CAPTURAS as DIR } from '../util.mjs'
@@ -11,8 +12,10 @@ const igual = (real, esperado, que) => {
   if (real !== esperado) throw new Error(`${que}: «${real}» (esperaba «${esperado}»)`)
 }
 
-/** Los clientes de relleno se borran y la venta se manda a hace años, para que la siguiente vez no estorben. */
+/** Los clientes y pedidos de relleno se borran y la venta se manda a hace años, para que la siguiente vez no estorben. */
 async function limpiar() {
+  await sql(`DELETE FROM pedido WHERE estado <> 'DESPACHADO'
+             AND cliente_id IN (SELECT id FROM cliente WHERE nombre LIKE 'Botica Compradora E2E%')`)
   await sql(`DELETE FROM cliente WHERE nombre LIKE 'Cliente Fila% E2E %'`)
   await sql(`UPDATE pedido SET despachado_en = now() - interval '5 years'
              WHERE cliente_id IN (SELECT id FROM cliente WHERE nombre LIKE 'Botica Compradora E2E%')`)
@@ -196,6 +199,26 @@ export default async function prueba(navegador) {
   await flecha()
   await p.getByText(`${total} clientes`, { exact: true }).waitFor()
   ok('una ficha abierta directo (sin pantalla anterior): ‹ lleva a Clientes')
+
+  // ---------------------------------------------------------------- pedidos: todos los pendientes y anulados
+  for (let i = 0; i < 105; i++) {
+    await api('/api/pedidos', 'POST', { clienteId: comprador.id })
+  }
+  const deRelleno = p.getByRole('main').getByRole('listitem').filter({ hasText: `Botica Compradora E2E${s}` })
+  await p.goto(`${BASE}/pedidos`)
+  await deRelleno.first().waitFor()
+  igual(await deRelleno.count(), 105, 'pendientes en la lista')
+  await entrarYVolver(
+    deRelleno.nth(99).getByRole('link'),
+    p.getByRole('button', { name: 'Despachar', exact: true }),
+    flecha,
+    'Pendientes',
+  )
+  await sql(`UPDATE pedido SET estado = 'ANULADO' WHERE estado = 'BORRADOR' AND cliente_id = ${comprador.id}`)
+  await p.goto(`${BASE}/pedidos?estado=ANULADO`)
+  await deRelleno.first().waitFor()
+  igual(await deRelleno.count(), 105, 'anulados en la lista')
+  ok('Pedidos: se ven los 105 pendientes y los 105 anulados, y ‹ vuelve al pedido 100')
 
   // ---------------------------------------------------------------- por el menú se empieza arriba
   await p.getByRole('button', { name: 'Abrir el menú' }).click()
