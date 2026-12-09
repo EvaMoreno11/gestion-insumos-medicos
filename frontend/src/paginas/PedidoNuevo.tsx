@@ -73,7 +73,7 @@ export default function PedidoNuevo() {
           {error && <Aviso tipo="error">{error}</Aviso>}
           <EstadoCarga cargando={lista.cargando} error={lista.error} hayDatos={lista.datos !== undefined}>
             <ul className="space-y-2">
-              {lista.datos?.contenido.map((c) => (
+              {lista.datos?.map((c) => (
                 <li key={c.id}>
                   <button
                     type="button"
@@ -90,7 +90,7 @@ export default function PedidoNuevo() {
                 </li>
               ))}
             </ul>
-            {lista.datos?.contenido.length === 0 && (
+            {lista.datos?.length === 0 && (
               <Vacio>{buscado ? `No hay clientes que coincidan con “${buscado}”.` : 'Aún no hay clientes.'}</Vacio>
             )}
           </EstadoCarga>

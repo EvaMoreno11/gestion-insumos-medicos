@@ -1,10 +1,11 @@
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import { mensajeDe } from './api/http'
 import { pedidos, type ConsultaPeriodo } from './api/recursos'
 import type { TipoPeriodo } from './api/tipos'
 import { alternarTema, suscribirTema, temaActual } from './tema'
 import { diaLocal, fechaDia, sumarDias } from './util/formato'
+import { guardarEstado, leerEstado } from './util/lugar'
 import { guardarPreferencia, leerPreferencia } from './util/preferencias'
 import { abreTeclado, deslizoVertical, type Punto } from './util/teclado'
 
@@ -104,8 +105,12 @@ export function useBusquedaEnUrl() {
   const [params, setParams] = useSearchParams()
   const [texto, setTexto] = useState(params.get('buscar') ?? '')
   const buscado = useRetardo(texto.trim())
+  const enUrl = params.get('buscar') ?? ''
 
   useEffect(() => {
+    if (enUrl === buscado) {
+      return
+    }
     setParams(
       (actual) => {
         const nuevos = new URLSearchParams(actual)
@@ -118,7 +123,7 @@ export function useBusquedaEnUrl() {
       },
       { replace: true },
     )
-  }, [buscado, setParams])
+  }, [buscado, enUrl, setParams])
 
   return { texto, setTexto, buscado }
 }
@@ -198,17 +203,36 @@ export function useBusquedaConFechas(): BusquedaConFechas {
 }
 
 /**
+ * Como useState, pero al volver de un detalle conserva el valor que tenía ("Ver todos", un día desplegado…). Al
+ * entrar de nuevo a la pantalla (por el menú, por ejemplo) empieza con el valor inicial. El nombre debe ser único en
+ * la pantalla.
+ */
+export function useEstadoRecordado<T>(nombre: string, inicial: T) {
+  const { key } = useLocation()
+  const [valor, setValor] = useState<T>(() => leerEstado<T>(key, nombre) ?? inicial)
+  useEffect(() => guardarEstado(key, nombre, valor), [key, nombre, valor])
+  return [valor, setValor] as const
+}
+
+/**
  * Lista paginada con "Ver más": la primera página se carga con useCarga y las siguientes se van sumando.
- * Lo cargado con "Ver más" solo vale para la búsqueda (clave) en la que se pidió.
+ * Lo cargado con "Ver más" solo vale para la búsqueda (clave) en la que se pidió. Al volver de un detalle se piden
+ * de una vez todas las páginas que se habían visto (con los datos al día), para quedar en el mismo lugar.
  */
 export function useListaConVerMas<R, T>(cargar: (pagina: number) => Promise<R>, clave: string, items: (r: R) => T[]) {
-  const primera = useCarga(() => cargar(0), clave)
+  const [vistas, setVistas] = useEstadoRecordado('paginas-vistas', { clave, ultima: 0 })
+  const carga = useCarga(async () => {
+    const ultima = vistas.clave === clave ? vistas.ultima : 0
+    const [primera, ...siguientes] = await Promise.all(Array.from({ length: ultima + 1 }, (_, i) => cargar(i)))
+    return { primera, siguientes: { clave, items: siguientes.flatMap(items), pagina: ultima } }
+  }, clave)
   const [extra, setExtra] = useState<{ clave: string; items: T[]; pagina: number }>()
   const [cargandoMas, setCargandoMas] = useState(false)
   const [errorMas, setErrorMas] = useState<string | null>(null)
 
-  const mas = extra?.clave === clave && !primera.cargando ? extra : undefined
-  const lista = [...(primera.datos ? items(primera.datos) : []), ...(mas?.items ?? [])]
+  const datos = carga.datos?.primera
+  const mas = extra?.clave === clave && !carga.cargando ? extra : carga.datos?.siguientes
+  const lista = [...(datos ? items(datos) : []), ...(mas?.items ?? [])]
 
   async function verMas() {
     setCargandoMas(true)
@@ -217,6 +241,7 @@ export function useListaConVerMas<R, T>(cargar: (pagina: number) => Promise<R>, 
       const pagina = (mas?.pagina ?? 0) + 1
       const siguiente = await cargar(pagina)
       setExtra({ clave, items: [...(mas?.items ?? []), ...items(siguiente)], pagina })
+      setVistas({ clave, ultima: pagina })
     } catch (e) {
       setErrorMas(mensajeDe(e))
     } finally {
@@ -224,7 +249,7 @@ export function useListaConVerMas<R, T>(cargar: (pagina: number) => Promise<R>, 
     }
   }
 
-  return { ...primera, lista, verMas, cargandoMas, errorMas }
+  return { datos, cargando: carga.cargando, error: carga.error, lista, verMas, cargandoMas, errorMas }
 }
 
 /**

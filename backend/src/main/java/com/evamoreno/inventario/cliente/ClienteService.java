@@ -3,6 +3,7 @@ package com.evamoreno.inventario.cliente;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,11 +59,14 @@ public class ClienteService {
      * Busca por nombre o RUC/DNI del cliente, o por el nombre o el contacto de alguno de sus locales.
      * Cada palabra debe coincidir con el inicio de una palabra de esos datos. Van de mejor a menos bueno (por su
      * medalla: lo que dejaron en los últimos 12 meses); al final, por nombre, los que no compraron en ese tiempo.
+     * Cada uno lleva su número en la lista de todos, también al buscar.
      */
     @Transactional(readOnly = true)
     public Pagina<Resumen> buscar(String buscar, boolean incluirInactivos, int pagina, int tamano) {
         List<String> tokens = TextoBusqueda.tokens(buscar);
-        Specification<Cliente> filtro = (root, query, cb) -> {
+        Specification<Cliente> visibles = (root, query, cb) -> incluirInactivos ? cb.conjunction()
+                : cb.isTrue(root.get("activo"));
+        Specification<Cliente> coincide = (root, query, cb) -> {
             List<Predicate> condiciones = new ArrayList<>();
             for (String token : tokens) {
                 String patron = "% " + token + "%";
@@ -73,21 +77,26 @@ public class ClienteService {
                         cb.like(local.get("textoBusqueda"), patron));
                 condiciones.add(cb.or(cb.like(root.get("textoBusqueda"), patron), cb.exists(enLocales)));
             }
-            if (!incluirInactivos) {
-                condiciones.add(cb.isTrue(root.get("activo")));
-            }
             return cb.and(condiciones.toArray(Predicate[]::new));
         };
         PageRequest pageRequest = PageRequest.of(Math.max(pagina, 0), Math.clamp(tamano, 1, TAMANO_MAXIMO_PAGINA));
         Map<Long, Clasificacion> clasificacion = medallas.calcular();
         // Por nombre y luego por puesto (el orden se mantiene entre los del mismo puesto: los sin compras, por nombre)
-        List<Cliente> ordenados = new ArrayList<>(clientes.findAll(filtro, Sort.by("nombre")));
-        ordenados.sort(Comparator.comparingInt(c -> clasificacionDe(clasificacion, c).puesto()));
+        List<Cliente> todos = new ArrayList<>(clientes.findAll(visibles, Sort.by("nombre")));
+        todos.sort(Comparator.comparingInt(c -> clasificacionDe(clasificacion, c).puesto()));
+        Map<Long, Integer> numeros = new HashMap<>();
+        todos.forEach(c -> numeros.put(c.getId(), numeros.size() + 1));
+        List<Cliente> ordenados = todos;
+        if (!tokens.isEmpty()) {
+            Set<Long> encontrados = clientes.findAll(visibles.and(coincide)).stream().map(Cliente::getId)
+                    .collect(Collectors.toSet());
+            ordenados = todos.stream().filter(c -> encontrados.contains(c.getId())).toList();
+        }
         int desde = (int) Math.min(pageRequest.getOffset(), ordenados.size());
         int hasta = Math.min(desde + pageRequest.getPageSize(), ordenados.size());
         Map<BigDecimal, String> letras = categoriasPrecio.letrasPorPorcentaje();
         return Pagina.de(new PageImpl<>(ordenados.subList(desde, hasta), pageRequest, ordenados.size()),
-                c -> Resumen.de(c, letras, localesEncontrados(c, tokens), clasificacionDe(clasificacion, c)));
+                c -> Resumen.de(c, numeros.get(c.getId()), letras, localesEncontrados(c, tokens), clasificacionDe(clasificacion, c)));
     }
 
     /** Locales del cliente cuyo nombre o contacto contiene alguna de las palabras buscadas. */

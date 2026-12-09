@@ -1,20 +1,12 @@
-import { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
-import { mensajeDe } from '../api/http'
+import { useState } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { categorias, productos } from '../api/recursos'
-import type { ProductoResumen } from '../api/tipos'
 import { Aviso, Boton, Buscador, Cargando, ESTILO_CAMPO, Vacio } from '../componentes/basicos'
 import { AgregarAPorComprar, EtiquetaStock, ResumenStock } from '../componentes/dominio'
 import { Pantalla } from '../componentes/Pantalla'
-import { useCarga, useEnPorComprar, useRetardo } from '../hooks'
+import { useBusquedaEnUrl, useCarga, useEnPorComprar, useListaConVerMas } from '../hooks'
 import { ordenarPorNombre, unir } from '../util/formato'
-
-/** Productos adicionales cargados con "Ver más" para una búsqueda concreta. */
-interface Extra {
-  clave: string
-  productos: ProductoResumen[]
-  pagina: number
-}
+import { tieneLugar } from '../util/lugar'
 
 /**
  * Buscador "¿tengo esto?". La búsqueda vive en la URL (?buscar=jer+5ml): al volver
@@ -23,54 +15,19 @@ interface Extra {
 export default function Inventario() {
   const [params, setParams] = useSearchParams()
   const navegar = useNavigate()
-  const [texto, setTexto] = useState(params.get('buscar') ?? '')
+  const { key } = useLocation()
+  // Al volver a media lista no se enfoca el buscador: el teclado del celular taparía la lista y la subiría
+  const [enfocar] = useState(() => !tieneLugar(key))
+  const { texto, setTexto, buscado } = useBusquedaEnUrl()
   const categoriaId = params.get('categoria') ? Number(params.get('categoria')) : null
-  const buscado = useRetardo(texto.trim())
-  const clave = `${buscado}|${categoriaId ?? ''}`
-
-  const primera = useCarga(() => productos.buscar(buscado, { categoriaId, pagina: 0 }), clave)
+  const { datos, cargando, error, lista, verMas, cargandoMas, errorMas } = useListaConVerMas(
+    (pagina) => productos.buscar(buscado, { categoriaId, pagina }),
+    `${buscado}|${categoriaId ?? ''}`,
+    (r) => r.contenido,
+  )
+  const total = datos?.totalElementos ?? 0
   const enPorComprar = useEnPorComprar()
   const listaCategorias = useCarga(() => categorias.listar())
-
-  const [extra, setExtra] = useState<Extra>()
-  const [cargandoMas, setCargandoMas] = useState(false)
-  const [errorMas, setErrorMas] = useState<string | null>(null)
-
-  // Refleja la búsqueda en la URL
-  useEffect(() => {
-    setParams(
-      (actual) => {
-        const nuevos = new URLSearchParams(actual)
-        if (buscado) {
-          nuevos.set('buscar', buscado)
-        } else {
-          nuevos.delete('buscar')
-        }
-        return nuevos
-      },
-      { replace: true },
-    )
-  }, [buscado, setParams])
-
-  // Lo cargado con "Ver más" solo vale para la búsqueda en la que se pidió
-  const mas = extra?.clave === clave && !primera.cargando ? extra : undefined
-  const lista = [...(primera.datos?.contenido ?? []), ...(mas?.productos ?? [])]
-  const total = primera.datos?.totalElementos ?? 0
-  const error = primera.error ?? errorMas
-
-  async function verMas() {
-    setCargandoMas(true)
-    setErrorMas(null)
-    try {
-      const pagina = (mas?.pagina ?? 0) + 1
-      const r = await productos.buscar(buscado, { categoriaId, pagina })
-      setExtra({ clave, productos: [...(mas?.productos ?? []), ...r.contenido], pagina })
-    } catch (e) {
-      setErrorMas(mensajeDe(e))
-    } finally {
-      setCargandoMas(false)
-    }
-  }
 
   function elegirCategoria(valor: string) {
     setParams(
@@ -103,7 +60,7 @@ export default function Inventario() {
     >
       <div className="space-y-3">
         <div className="space-y-3 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-3 lg:space-y-0">
-        <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar: jer 5ml, guantes m…" autoFocus />
+        <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar: jer 5ml, guantes m…" autoFocus={enfocar} />
         <select
           aria-label="Categoría"
           className={ESTILO_CAMPO}
@@ -119,11 +76,11 @@ export default function Inventario() {
         </select>
         </div>
 
-        {error && <Aviso tipo="error">{error}</Aviso>}
+        {(error ?? errorMas) && <Aviso tipo="error">{error ?? errorMas}</Aviso>}
 
-        {!primera.error && (
+        {!error && (
           <p className="text-sm text-slate-500">
-            {primera.cargando ? 'Buscando…' : `${total} ${total === 1 ? 'producto' : 'productos'}`}
+            {cargando ? 'Buscando…' : `${total} ${total === 1 ? 'producto' : 'productos'}`}
           </p>
         )}
 
@@ -212,13 +169,13 @@ export default function Inventario() {
           </div>
         )}
 
-        {!primera.cargando && !primera.error && lista.length === 0 && (
+        {!cargando && !error && lista.length === 0 && (
           <Vacio>{buscado ? `No hay productos que coincidan con “${buscado}”.` : 'Aún no hay productos registrados.'}</Vacio>
         )}
         {cargandoMas && <Cargando />}
-        {!primera.cargando && !cargandoMas && lista.length < total && (
+        {!cargando && !cargandoMas && lista.length < total && (
           <div className="lg:mx-auto lg:max-w-xs">
-            <Boton variante="secundario" ancho onClick={verMas}>
+            <Boton variante="secundario" ancho onClick={() => void verMas()}>
               Ver más
             </Boton>
           </div>

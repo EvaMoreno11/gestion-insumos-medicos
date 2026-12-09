@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router'
 import { useAvisos, type Avisos } from '../avisos-contexto'
 import { useMenuLateralAbierto } from '../hooks'
 import { useSesion } from '../sesion-contexto'
+import { hayPantallaAnterior } from '../util/lugar'
 
 interface Props {
   titulo: string
@@ -266,8 +267,7 @@ export function Pantalla({ titulo, volver, accion, pie, ancho = 'normal', marca 
   }, [menu])
 
   function irAtras() {
-    // key "default" = primera pantalla abierta en esta visita: no hay a dónde retroceder
-    if (ubicacion.key !== 'default') {
+    if (hayPantallaAnterior()) {
       navegar(-1)
     } else if (volver) {
       navegar(volver, { replace: true })

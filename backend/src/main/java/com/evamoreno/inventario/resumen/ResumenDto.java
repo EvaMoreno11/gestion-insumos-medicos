@@ -69,8 +69,13 @@ public final class ResumenDto {
             Pendiente pendiente) {
     }
 
+    /**
+     * Lo vendido de un producto en el periodo y lo que dejó de ganancia (calculada igual que la de los clientes).
+     *
+     * @param margen % de ganancia sobre las ventas con costo, con 1 decimal; null si no hay ventas con costo
+     */
     public record ProductoVendido(Long productoId, String nombre, String presentacion, String marca, long unidades,
-            BigDecimal ventas) {
+            BigDecimal ventas, BigDecimal ganancia, BigDecimal margen) {
     }
 
     /**

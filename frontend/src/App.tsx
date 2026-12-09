@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import { useLayoutEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router'
 import { AvisoVersion } from './componentes/AvisoVersion'
 import { AvisosProvider } from './componentes/AvisosProvider'
 import { useCerrarTecladoAlDeslizar } from './hooks'
@@ -21,6 +22,7 @@ import ProductoDetalle from './paginas/ProductoDetalle'
 import { ProductoFormulario, Productos } from './paginas/Productos'
 import Proveedores from './paginas/Proveedores'
 import { SesionProvider } from './sesion'
+import { cambioDePantalla } from './util/lugar'
 
 /** Rutas de la aplicación: cada pantalla tiene su propia dirección. Todas exigen haber iniciado sesión. */
 export default function App() {
@@ -28,6 +30,7 @@ export default function App() {
   useCerrarTecladoAlDeslizar()
   return (
     <BrowserRouter>
+      <VolverAlLugar />
       <AvisoVersion />
       <SesionProvider>
       <AvisosProvider>
@@ -71,6 +74,14 @@ export default function App() {
       </SesionProvider>
     </BrowserRouter>
   )
+}
+
+/** Al volver de un detalle, la pantalla queda donde estaba; una pantalla nueva empieza arriba (ver util/lugar.ts). */
+function VolverAlLugar() {
+  const { key, pathname } = useLocation()
+  const tipo = useNavigationType()
+  useLayoutEffect(() => cambioDePantalla(key, pathname, tipo), [key, pathname, tipo])
+  return null
 }
 
 /** Las direcciones viejas del resumen llevan al inicio, con el mismo periodo (?periodo=…). */

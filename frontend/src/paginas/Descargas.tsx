@@ -148,9 +148,9 @@ function ElegirCliente({ onElegir }: { onElegir: (cliente: ClienteResumen) => vo
     <div className="space-y-2">
       <Buscador valor={texto} onCambio={setTexto} placeholder="Buscar cliente por nombre, RUC, local o contacto…" />
       <EstadoCarga cargando={lista.cargando} error={lista.error} hayDatos={lista.datos !== undefined}>
-        {lista.datos?.contenido.length === 0 && <Vacio>No hay clientes que coincidan.</Vacio>}
+        {lista.datos?.length === 0 && <Vacio>No hay clientes que coincidan.</Vacio>}
         <ul className="max-h-72 space-y-2 overflow-y-auto">
-          {lista.datos?.contenido.map((c) => (
+          {lista.datos?.map((c) => (
             <li key={c.id}>
               <button
                 type="button"
