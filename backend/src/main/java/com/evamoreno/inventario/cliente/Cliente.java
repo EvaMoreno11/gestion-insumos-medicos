@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -37,6 +38,13 @@ public class Cliente {
 
     @Column(name = "ruc_dni", length = 11)
     private String rucDni;
+
+    /** Como va en su factura, que puede no ser su nombre en la app. Se guardan al facturarle. */
+    @Column(name = "razon_social", length = 200)
+    private String razonSocial;
+
+    @Column(name = "direccion_fiscal", length = 200)
+    private String direccionFiscal;
 
     /** Incremento sobre el costo (15 = 15 %). Null = aún no definido. */
     @Column(precision = 5, scale = 2)
@@ -80,12 +88,23 @@ public class Cliente {
 
     public void actualizarDatos(String nombre, String rucDni, BigDecimal porcentaje, String observaciones) {
         this.nombre = nombre;
+        if (!Objects.equals(this.rucDni, rucDni)) { // con otro RUC, la razón social guardada ya no es la suya
+            this.razonSocial = null;
+            this.direccionFiscal = null;
+        }
         this.rucDni = rucDni;
         this.porcentaje = porcentaje;
         this.observaciones = observaciones;
         this.claveUnica = calcularClaveUnica(nombre);
         // Espacios al inicio y al final para buscar por "inicio de palabra" con LIKE '% palabra%'
         this.textoBusqueda = " " + TextoBusqueda.normalizar(nombre + " " + (rucDni == null ? "" : rucDni)) + " ";
+    }
+
+    /** Guarda lo que se puso en su factura, para proponerlo en la siguiente. */
+    public void recordarParaFacturar(String rucDni, String razonSocial, String direccionFiscal) {
+        actualizarDatos(nombre, rucDni, porcentaje, observaciones);
+        this.razonSocial = razonSocial;
+        this.direccionFiscal = direccionFiscal;
     }
 
     public static String calcularClaveUnica(String nombre) {
@@ -126,6 +145,15 @@ public class Cliente {
 
     public String getRucDni() {
         return rucDni;
+    }
+
+    /** Null si nunca se le ha facturado. */
+    public String getRazonSocial() {
+        return razonSocial;
+    }
+
+    public String getDireccionFiscal() {
+        return direccionFiscal;
     }
 
     public BigDecimal getPorcentaje() {

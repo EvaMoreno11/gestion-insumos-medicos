@@ -119,6 +119,9 @@ jobs:
           java -jar backend/target/inventario-*.jar --spring.profiles.active=dev > app.log 2>&1 &
         env:
           DB_URL: jdbc:postgresql://localhost:5432/inventario
+          # Facturación de prueba, con el SUNAT de mentira que levanta e2e/pruebas/facturar-pedido.mjs
+          SUNAT_AMBIENTE: PRUEBAS
+          SUNAT_URL_ENVIO: http://localhost:8099/envio
 
       - name: Instalar las pruebas
         working-directory: e2e

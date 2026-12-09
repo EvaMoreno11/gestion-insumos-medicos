@@ -82,8 +82,36 @@ docker run --rm -v "RUTA\DE\LA\CARPETA:/copias" postgres:18 pg_restore --clean -
 
 Neon además guarda un historial corto de la base, que permite volver a un momento reciente desde su panel (*Restore*).
 
-## 7. Si algo falla
+## 7. Facturación electrónica (SUNAT)
+
+La facturación viene **apagada**: mientras no se configure, en la app no aparece nada de ella. Se enciende en Render → servicio → **Environment**, y al guardar Render reinicia la app.
+
+**Para probar** (los comprobantes van al servidor de pruebas de SUNAT y no tienen valor legal):
+
+1. Agrega `SUNAT_AMBIENTE` = `PRUEBAS`. No hace falta nada más: el usuario de pruebas es el mismo para todos y la app trae un certificado de prueba.
+2. En **Configuración → Facturación**, escribe el RUC, la razón social y las series. En **Cuentas bancarias**, las cuentas con el logo de cada banco (opcional).
+3. En un pedido despachado, **Facturar**. El PDF dice "PRUEBA - SIN VALOR LEGAL".
+
+**Para facturar de verdad** se necesitan el certificado digital (archivo `.pfx` o `.p12` y su contraseña) y un usuario secundario de la Clave SOL con permiso para emitir comprobantes. Ninguno se guarda en el repositorio ni en la base de datos:
+
+1. Convierte el certificado en texto, en PowerShell, desde la carpeta donde está (queda copiado):
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\certificado.pfx")) | Set-Clipboard
+   ```
+
+2. En Render, agrega:
+   - `SUNAT_CERTIFICADO`: pega el texto copiado.
+   - `SUNAT_CERTIFICADO_CLAVE`: la contraseña del certificado.
+   - `SUNAT_USUARIO` y `SUNAT_CLAVE`: el usuario secundario SOL (sin el RUC delante) y su clave.
+   - `SUNAT_AMBIENTE` = `PRODUCCION`.
+3. En **Configuración → Facturación**, usa **series que no use otro sistema** (por ejemplo, si otro sistema emite con `F001`, aquí `F002`), para que nunca se repita un número.
+
+`SUNAT_URL_ENVIO` y `SUNAT_URL_CONSULTA` solo sirven para las pruebas automáticas: en Render no se ponen.
+
+## 8. Si algo falla
 
 - **La app no abre o muestra un error:** en Render, servicio → **Logs**.
+- **Una factura quedó "Por enviar":** SUNAT no respondió. La app vuelve a intentarlo sola, cada vez con más espera (hasta una vez por hora), y también se puede tocar **Enviar ahora**. Si dice que falta o venció el certificado, revisa las variables del paso 7.
 - **"Inicia sesión" a cada rato:** la cookie "Recordarme" depende de `APP_CLAVE_RECORDAR`. Si alguien la cambia, todos deben volver a entrar.
 - **Se acabaron las horas gratuitas:** Neon o Render suspenden el servicio hasta el mes siguiente. Se resuelve pasando a un plan de pago (no hay que cambiar nada de la app).

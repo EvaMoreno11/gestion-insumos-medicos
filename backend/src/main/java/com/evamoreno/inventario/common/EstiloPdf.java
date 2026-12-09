@@ -24,8 +24,7 @@ import org.openpdf.text.pdf.PdfPTableEvent;
 import org.openpdf.text.pdf.PdfWriter;
 
 /**
- * Estilo de los documentos en PDF (nota de pedido, cotización, hoja para alistar y catálogo), parecido al de una
- * factura: blanco y negro, sin fondos pintados, con recuadros redondeados de línea fina y, entre las filas de la
+ * Estilo de los documentos en PDF (factura, nota de pedido, cotización, hoja para alistar y catálogo): blanco y negro, sin fondos pintados, con recuadros redondeados de línea fina y, entre las filas de la
  * tabla, una raya gris muy fina.
  */
 public final class EstiloPdf {
@@ -109,15 +108,15 @@ public final class EstiloPdf {
     /**
      * Logo a la izquierda, datos del negocio al centro y, a la derecha, el recuadro con el nombre del documento.
      *
-     * @param logo   PNG; null = sin logo (los datos del negocio empiezan a la izquierda)
-     * @param numero segunda línea del recuadro ("N° 0001-000123"); null si el documento no tiene número
+     * @param logo      PNG; null = sin logo (los datos del negocio empiezan a la izquierda)
+     * @param renglones lo que va debajo del nombre del negocio; los que no tienen valor no salen
+     * @param recuadro  un renglón por línea de texto
      */
-    public static PdfPTable encabezado(byte[] logo, String negocio, String direccion, String telefono, String titulo,
-            String numero) {
+    public static PdfPTable encabezado(byte[] logo, String negocio, List<Dato> renglones, String recuadro) {
         PdfPTable tabla = new PdfPTable(logo == null ? new float[] { 369, 170 } : new float[] { 146, 223, 170 });
         tabla.setWidthPercentage(100);
         if (logo != null) {
-            PdfPCell imagen = new PdfPCell(imagen(logo), false);
+            PdfPCell imagen = new PdfPCell(imagen(logo, LOGO_ANCHO, LOGO_ALTO), false);
             imagen.setBorder(Rectangle.NO_BORDER);
             imagen.setPadding(0);
             imagen.setVerticalAlignment(Element.ALIGN_MIDDLE);
@@ -130,14 +129,14 @@ public final class EstiloPdf {
         datos.setPaddingRight(10);
         datos.setVerticalAlignment(Element.ALIGN_MIDDLE);
         datos.addElement(new Paragraph(15, negocio, NEGOCIO));
-        for (Dato d : List.of(new Dato("", direccion), new Dato("Tel. ", telefono))) {
+        for (Dato d : renglones) {
             if (d.existe()) {
                 datos.addElement(new Paragraph(12.5f, d.etiqueta() + d.valor(), CELDA));
             }
         }
         tabla.addCell(datos);
 
-        PdfPCell texto = new PdfPCell(new Phrase(numero == null ? titulo : titulo + "\n" + numero, TITULO));
+        PdfPCell texto = new PdfPCell(new Phrase(recuadro, TITULO));
         texto.setLeading(17, 0);
         texto.setHorizontalAlignment(Element.ALIGN_CENTER);
         texto.setBorder(Rectangle.NO_BORDER);
@@ -145,9 +144,9 @@ public final class EstiloPdf {
         texto.setPaddingTop(4);
         texto.setPaddingBottom(11);
         texto.setCellEvent(RECUADRO);
-        PdfPTable recuadro = new PdfPTable(1);
-        recuadro.addCell(texto);
-        PdfPCell derecha = new PdfPCell(recuadro);
+        PdfPTable caja = new PdfPTable(1);
+        caja.addCell(texto);
+        PdfPCell derecha = new PdfPCell(caja);
         derecha.setBorder(Rectangle.NO_BORDER);
         derecha.setPadding(0);
         derecha.setVerticalAlignment(Element.ALIGN_MIDDLE);
@@ -157,25 +156,34 @@ public final class EstiloPdf {
         return tabla;
     }
 
-    /** Recuadro con los datos del cliente en dos columnas, con los dos puntos alineados. */
-    public static PdfPTable datos(List<Dato> izquierda, List<Dato> derecha) {
+    /**
+     * Recuadro con los datos del cliente en dos columnas, con los dos puntos alineados.
+     *
+     * @param etiquetas ancho de las etiquetas de la derecha
+     */
+    public static PdfPTable datos(List<Dato> izquierda, List<Dato> derecha, float etiquetas) {
         List<Dato> deLaIzquierda = izquierda.stream().filter(Dato::existe).toList();
         List<Dato> deLaDerecha = derecha.stream().filter(Dato::existe).toList();
-        PdfPTable renglones = new PdfPTable(new float[] { 80, 255, 48, 142 });
+        PdfPTable renglones = new PdfPTable(new float[] { 80, 303 - etiquetas, etiquetas, 142 });
         for (int i = 0; i < Math.max(deLaIzquierda.size(), deLaDerecha.size()); i++) {
             agregar(renglones, i < deLaIzquierda.size() ? deLaIzquierda.get(i) : null);
             agregar(renglones, i < deLaDerecha.size() ? deLaDerecha.get(i) : null);
         }
-        PdfPCell recuadro = new PdfPCell(renglones);
+        PdfPTable tabla = new PdfPTable(1);
+        tabla.setWidthPercentage(100);
+        tabla.addCell(recuadro(renglones));
+        tabla.setSpacingAfter(9);
+        return tabla;
+    }
+
+    /** Celda con un recuadro redondeado alrededor de ese contenido. */
+    public static PdfPCell recuadro(PdfPTable contenido) {
+        PdfPCell recuadro = new PdfPCell(contenido);
         recuadro.setBorder(Rectangle.NO_BORDER);
         recuadro.setPadding(7);
         recuadro.setPaddingTop(4);
         recuadro.setCellEvent(RECUADRO);
-        PdfPTable tabla = new PdfPTable(1);
-        tabla.setWidthPercentage(100);
-        tabla.addCell(recuadro);
-        tabla.setSpacingAfter(9);
-        return tabla;
+        return recuadro;
     }
 
     private static void agregar(PdfPTable renglones, Dato dato) {
@@ -192,11 +200,11 @@ public final class EstiloPdf {
         }
     }
 
-    /** Tabla con los títulos (se repiten en cada página). Las celdas se agregan con {@link #celda}. */
+    /** Tabla con los títulos, si lleva (se repiten en cada página). Las celdas se agregan con {@link #celda}. */
     public static PdfPTable tabla(float[] anchos, String... titulos) {
         PdfPTable tabla = new PdfPTable(anchos);
         tabla.setWidthPercentage(100);
-        tabla.setHeaderRows(1);
+        tabla.setHeaderRows(titulos.length == 0 ? 0 : 1);
         tabla.setTableEvent(LINEAS);
         for (String titulo : titulos) {
             PdfPCell celda = celda(titulo, TITULO_TABLA, Element.ALIGN_CENTER);
@@ -233,10 +241,11 @@ public final class EstiloPdf {
         }
     }
 
-    private static Image imagen(byte[] png) {
+    /** Imagen del tamaño más grande que entra en ese espacio. */
+    public static Image imagen(byte[] png, float ancho, float alto) {
         try {
             Image imagen = Image.getInstance(png);
-            imagen.scaleToFit(LOGO_ANCHO, LOGO_ALTO);
+            imagen.scaleToFit(ancho, alto);
             return imagen;
         } catch (IOException e) {
             throw new UncheckedIOException(e);

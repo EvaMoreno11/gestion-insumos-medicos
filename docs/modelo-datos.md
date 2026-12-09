@@ -359,6 +359,58 @@ erDiagram
 - **Más detalles:** top 10 de productos del periodo; todos los clientes que compraron, con su ganancia y margen (la pantalla muestra 10 y ordena por ventas o por ganancia); clientes con compras que no tienen pedidos hace más de 60 días; valor del inventario vigente (stock × costo promedio de cada lote) y de lo vencido; productos con stock desde hace más de 90 días y sin ventas en ese tiempo; y lo pendiente por entregar (borradores y saldos).
 - **La ganancia empieza con los costos.** Solo se conoce para lo vendido desde que cada entrada guarda su costo, o sea, desde la importación del inventario.
 
+## Facturas y boletas electrónicas (SUNAT)
+
+```mermaid
+erDiagram
+    PEDIDO ||--o{ COMPROBANTE : "se factura en"
+    COMPROBANTE ||--|{ COMPROBANTE_ITEM : tiene
+    FACTURACION {
+        varchar ruc
+        varchar razon_social
+        varchar descripcion "solo sale en la factura"
+        varchar serie_factura "F002"
+        varchar serie_boleta "B002"
+    }
+    CUENTA_BANCARIA {
+        varchar banco
+        varchar numero
+        varchar cci
+        bytea logo "PNG del banco, opcional"
+    }
+    COMPROBANTE {
+        varchar ambiente "PRUEBAS o PRODUCCION"
+        varchar tipo "FACTURA o BOLETA"
+        varchar serie
+        int numero "único por ambiente y serie"
+        date vence "NULL = al contado"
+        varchar cliente_documento "NULL = boleta sin documento"
+        numeric gravada
+        numeric igv
+        numeric total
+        varchar estado "POR_ENVIAR, ACEPTADO o RECHAZADO"
+        bytea xml "firmado"
+        bytea constancia "CDR de SUNAT"
+    }
+    COMPROBANTE_ITEM {
+        varchar descripcion "con LOTE y VCTO"
+        varchar unidad "código de SUNAT"
+        numeric cantidad
+        numeric precio "con IGV"
+    }
+```
+
+La app emite directo a SUNAT, sin intermediarios: arma el XML (UBL 2.1), lo firma con el certificado digital y lo envía. El certificado, su contraseña y el usuario SOL van en variables de entorno, nunca en la base ni en el código ([cómo configurarlo](despliegue.md#7-facturación-electrónica-sunat)).
+
+- **Ambiente.** `SUNAT_AMBIENTE` decide: `APAGADO` (por defecto: no se ve nada de facturación), `PRUEBAS` (el servidor de pruebas de SUNAT, con un certificado de prueba que trae la app; el PDF dice "PRUEBA - SIN VALOR LEGAL") o `PRODUCCION`. Los comprobantes de prueba quedan guardados, pero no cuentan en producción.
+- **Una nota, una factura.** Se factura un pedido despachado con nota (no "Solo tabla"), siempre completo, con el número de la serie que sigue. La propuesta sale del pedido: boleta si el cliente tiene DNI y factura si tiene RUC; la razón social y la dirección fiscal que se usaron la vez anterior; crédito si el pedido no está pagado y su plazo vence después de hoy. Todo se puede cambiar antes de emitir. Una boleta sin DNI solo se emite hasta S/ 700.
+- **Copia de lo impreso.** El comprobante guarda los datos del negocio, del cliente y cada línea tal como salieron. Si después cambia un producto o un cliente, la factura no cambia.
+- **Montos.** Los precios incluyen IGV (18 %). El valor de venta y el IGV se calculan del total, redondeados para que siempre sumen exacto. Las unidades que SUNAT no conoce se envían como `NIU` (unidad).
+- **Emitir y enviar son dos pasos.** Emitir guarda el comprobante firmado (`POR_ENVIAR`) en una transacción que bloquea el pedido, así dos toques seguidos no sacan dos facturas. Después se envía. Si SUNAT no responde, queda por enviar y la app reintenta sola (a los 1, 2, 5, 15 y 30 minutos, y después cada hora; también un minuto después de arrancar), o se envía con "Enviar ahora". Lo pendiente se busca en la base solo cuando hay algo que reintentar, para que Neon pueda dormir. Si SUNAT ya lo había recibido, la app pide su constancia en vez de mandarlo otra vez.
+- **Respuesta.** Aceptado (con o sin observaciones) o rechazado, con el mensaje de SUNAT. Un rechazado no tiene valor: el pedido se puede facturar de nuevo con otro número.
+- **Una nota facturada ya no se corrige** ni se le une un saldo, porque la factura dejaría de coincidir. Para eso hará falta una nota de crédito (siguiente etapa).
+- **El PDF** se genera al abrirlo, con el QR y el código hash que pide SUNAT, el monto en letras, las cuotas si es a crédito y las cuentas bancarias con el logo de cada banco.
+
 ## Fase 5: Inicio de sesión
 
 ```mermaid

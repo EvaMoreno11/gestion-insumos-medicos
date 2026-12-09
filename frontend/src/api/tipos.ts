@@ -396,6 +396,8 @@ export interface Pedido {
   correcciones: CorreccionPedido[]
   /** Costo y ganancia (uso interno); null si está anulado */
   costo: CostoPedido | null
+  /** Su factura o boleta; null si no se factura (no despachado, "Solo tabla" o facturación apagada) */
+  facturacion: FacturacionDelPedido | null
 }
 
 /**
@@ -787,4 +789,75 @@ export interface MovimientoHistorial {
   pedidoId: number | null
   pedidoNumero: string | null
   cliente: string | null
+}
+
+// ------------------------------------------------------------------ facturación (SUNAT)
+
+/** APAGADO: no se ve nada de facturación. PRUEBAS: van al ambiente de pruebas de SUNAT, sin valor legal. */
+export type AmbienteFacturacion = 'APAGADO' | 'PRUEBAS' | 'PRODUCCION'
+export type TipoComprobante = 'FACTURA' | 'BOLETA'
+/** POR_ENVIAR: SUNAT aún no respondió (la app la vuelve a enviar sola) */
+export type EstadoComprobante = 'POR_ENVIAR' | 'ACEPTADO' | 'RECHAZADO'
+
+export interface Comprobante {
+  id: number
+  tipo: TipoComprobante
+  /** "F002-000012" */
+  numero: string
+  emitidoEn: string
+  total: number
+  estado: EstadoComprobante
+  /** Aceptado: observaciones de SUNAT (o null); si no, por qué no se envió o se rechazó */
+  mensaje: string | null
+}
+
+export interface FacturacionDelPedido {
+  ambiente: AmbienteFacturacion
+  /** La última (si SUNAT rechazó alguna); null si no se ha facturado */
+  comprobante: Comprobante | null
+}
+
+export interface LineaFactura {
+  /** El producto y, en otro renglón, su lote */
+  descripcion: string
+  unidad: string
+  cantidad: number
+  precio: number
+  total: number
+}
+
+/** Cómo saldría la factura o boleta de un pedido, para revisarla antes de emitirla */
+export interface PropuestaFactura {
+  ambiente: AmbienteFacturacion
+  nota: string
+  tipo: TipoComprobante
+  documento: string | null
+  nombre: string
+  direccion: string | null
+  /** Hasta cuándo tiene crédito; null si paga al contado, ya pagó o el plazo ya pasó */
+  vence: string | null
+  plazoDias: number | null
+  lineas: LineaFactura[]
+  gravada: number
+  igv: number
+  total: number
+}
+
+export interface CuentaBancaria {
+  id: number
+  banco: string
+  numero: string
+  cci: string | null
+  conLogo: boolean
+}
+
+export interface ConfiguracionFacturacion {
+  ambiente: AmbienteFacturacion
+  ruc: string | null
+  razonSocial: string | null
+  descripcion: string | null
+  correo: string | null
+  serieFactura: string
+  serieBoleta: string
+  cuentas: CuentaBancaria[]
 }

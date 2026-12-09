@@ -1,7 +1,5 @@
 package com.evamoreno.inventario.pedido;
 
-import java.io.ByteArrayOutputStream;
-import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
@@ -14,6 +12,7 @@ import org.openpdf.text.pdf.PdfPTable;
 
 import com.evamoreno.inventario.common.EstiloPdf;
 import com.evamoreno.inventario.common.EstiloPdf.Dato;
+import com.evamoreno.inventario.common.HojasPdf;
 
 /**
  * Dibuja la nota de pedido en PDF (A4) con OpenPDF, con el estilo de una factura (ver {@link EstiloPdf}).
@@ -33,81 +32,13 @@ final class NotaPedidoPdf {
     // Para alistar: las mismas columnas sin Precio ni Total (el mismo ancho total)
     private static final float[] ANCHOS_ALISTAR = { 19f, 208f, 78f, 78f, 72f, 46f, 38f };
 
-    // Para ahorrar una hoja, las filas se juntan de a 0.5 puntos, hasta 3 (1 mm)
-    private static final float PASO = 0.5f;
-    private static final float MAXIMO = 3f;
-    // Si ni así entra el total, estas filas pasan con él a la última hoja
-    private static final int FILAS_CON_EL_TOTAL = 2;
-
-    /**
-     * Cómo se acomoda la nota en las hojas.
-     *
-     * @param juntar          puntos que se le quitan al alto de cada fila
-     * @param conUltimasFilas true: las últimas filas pasan a otra hoja, para que el total no quede solo
-     */
-    private record Acomodo(float juntar, boolean conUltimasFilas) {
-
-        private static final Acomodo NORMAL = new Acomodo(0, false);
-    }
-
-    private record Medida(int hojas, boolean totalSolo) {
-    }
-
     private NotaPedidoPdf() {
     }
 
     static byte[] generar(NotaPedido nota) {
-        List<PdfPTable> encabezado = nota.soloTabla() ? List.of() : encabezado(nota);
-        ByteArrayOutputStream salida = new ByteArrayOutputStream();
-        dibujar(salida, nota, encabezado, acomodar(nota, encabezado));
-        return salida.toByteArray();
-    }
-
-    /**
-     * Si juntando un poco las filas la nota ocupa una hoja menos, las junta lo menos posible. Así el total tampoco
-     * queda solo en la última hoja; si no alcanza con eso, pasan con él las últimas filas.
-     */
-    private static Acomodo acomodar(NotaPedido nota, List<PdfPTable> encabezado) {
-        if (!conPrecios(nota)) {
-            return Acomodo.NORMAL;
-        }
-        Medida normal = medir(nota, encabezado, Acomodo.NORMAL);
-        if (normal.hojas() == 1) {
-            return Acomodo.NORMAL;
-        }
-        for (float puntos = PASO; puntos <= MAXIMO; puntos += PASO) {
-            Acomodo acomodo = new Acomodo(puntos, false);
-            Medida medida = medir(nota, encabezado, acomodo);
-            if (medida.hojas() < normal.hojas() && !medida.totalSolo()) {
-                return acomodo;
-            }
-        }
-        return new Acomodo(0, normal.totalSolo() && nota.filas().size() > FILAS_CON_EL_TOTAL);
-    }
-
-    private static Medida medir(NotaPedido nota, List<PdfPTable> encabezado, Acomodo acomodo) {
-        return dibujar(OutputStream.nullOutputStream(), nota,
-                encabezado.isEmpty() ? encabezado : List.of(EstiloPdf.espacio(encabezado)), acomodo);
-    }
-
-    private static Medida dibujar(OutputStream salida, NotaPedido nota, List<PdfPTable> encabezado, Acomodo acomodo) {
-        EstiloPdf.Hojas documento = EstiloPdf.documento(salida);
-        documento.open();
-        encabezado.forEach(documento::add);
-        List<NotaPedido.Fila> filas = nota.filas();
-        int corte = filas.size() - (acomodo.conUltimasFilas() ? FILAS_CON_EL_TOTAL : 0);
-        documento.add(tabla(filas.subList(0, corte), conPrecios(nota), acomodo.juntar()));
-        if (corte < filas.size()) {
-            documento.newPage();
-            documento.add(tabla(filas.subList(corte, filas.size()), conPrecios(nota), acomodo.juntar()));
-        }
-        int hojaDeLaTabla = documento.actual();
-        if (conPrecios(nota)) {
-            documento.add(total(nota));
-        }
-        int hojas = documento.actual();
-        documento.close();
-        return new Medida(hojas, hojas > hojaDeLaTabla);
+        return HojasPdf.generar(nota.soloTabla() ? List.of() : encabezado(nota), nota.filas().size(),
+                (desde, hasta) -> tabla(nota.filas().subList(desde, hasta), conPrecios(nota)),
+                conPrecios(nota) ? total(nota) : null);
     }
 
     /** La hoja para alistar no lleva precios ni total. */
@@ -119,8 +50,9 @@ final class NotaPedidoPdf {
 
     private static List<PdfPTable> encabezado(NotaPedido nota) {
         return List.of(
-                EstiloPdf.encabezado(nota.logo(), nota.negocio(), nota.negocioDireccion(), nota.negocioTelefono(),
-                        titulo(nota.hoja()), numero(nota)),
+                EstiloPdf.encabezado(nota.logo(), nota.negocio(),
+                        List.of(new Dato("", nota.negocioDireccion()), new Dato("Tel. ", nota.negocioTelefono())),
+                        titulo(nota.hoja()) + numero(nota)),
                 EstiloPdf.datos(
                         List.of(new Dato("Cliente", nota.cliente()),
                                 new Dato(nota.etiquetaDocumento(), nota.clienteDocumento()),
@@ -128,7 +60,8 @@ final class NotaPedidoPdf {
                                 new Dato("Punto de llegada", nota.puntoLlegada()),
                                 new Dato("Punto de partida", nota.negocioDireccion())),
                         List.of(new Dato("Fecha", nota.fecha().format(FECHA)),
-                                new Dato("Contacto", nota.contacto()))));
+                                new Dato("Contacto", nota.contacto())),
+                        48));
     }
 
     private static String titulo(NotaPedido.Hoja hoja) {
@@ -142,12 +75,12 @@ final class NotaPedidoPdf {
     /** La cotización y la hoja para alistar no tienen número. */
     private static String numero(NotaPedido nota) {
         if (nota.hoja() != NotaPedido.Hoja.NOTA) {
-            return null;
+            return "";
         }
-        return nota.esBorrador() ? "BORRADOR" : "N° " + nota.numero();
+        return nota.esBorrador() ? "\nBORRADOR" : "\nN° " + nota.numero();
     }
 
-    private static PdfPTable tabla(List<NotaPedido.Fila> filas, boolean conPrecios, float juntar) {
+    private static PdfPTable tabla(List<NotaPedido.Fila> filas, boolean conPrecios) {
         PdfPTable tabla = conPrecios ? EstiloPdf.tabla(ANCHOS, TITULOS)
                 : EstiloPdf.tabla(ANCHOS_ALISTAR, Arrays.copyOf(TITULOS, ANCHOS_ALISTAR.length));
         for (NotaPedido.Fila f : filas) {
@@ -165,7 +98,6 @@ final class NotaPedidoPdf {
                 celda(tabla, dinero(f.total()), Element.ALIGN_RIGHT);
             }
         }
-        EstiloPdf.juntarFilas(tabla, juntar);
         return tabla;
     }
 

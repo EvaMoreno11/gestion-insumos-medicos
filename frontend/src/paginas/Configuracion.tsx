@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { mensajeDe } from '../api/http'
 import { negocio, pedidos, sesion as apiSesion } from '../api/recursos'
 import { Aviso, Boton, Campo, Cargando, Tarjeta } from '../componentes/basicos'
+import { ConfiguracionFacturacion } from '../componentes/configuracionFacturacion'
 import { Pantalla } from '../componentes/Pantalla'
 import { useSesion } from '../sesion-contexto'
 import { leerEntero } from '../util/formato'
@@ -99,6 +100,8 @@ export default function Configuracion() {
           </Tarjeta>
 
           <Logo />
+
+          <ConfiguracionFacturacion />
 
           <Tarjeta>
             <h2 className="font-semibold">Numeración de la nota de pedido</h2>

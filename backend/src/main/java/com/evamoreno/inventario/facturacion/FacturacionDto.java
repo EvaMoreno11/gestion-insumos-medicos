@@ -1,0 +1,132 @@
+package com.evamoreno.inventario.facturacion;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
+/** Peticiones y respuestas de facturación. */
+public final class FacturacionDto {
+
+    private FacturacionDto() {
+    }
+
+    // ------------------------------------------------------------------ configuración
+
+    public record Configuracion(Ambiente ambiente, String ruc, String razonSocial, String descripcion, String correo,
+            String serieFactura, String serieBoleta, List<Cuenta> cuentas) {
+    }
+
+    public record ConfiguracionRequest(
+            @Schema(example = "20000000001")
+            @NotBlank(message = "El RUC es obligatorio")
+            String ruc,
+
+            @Schema(description = "Como figura en la ficha RUC", example = "EMPRESA DEMO S.A.C.")
+            @NotBlank(message = "La razón social es obligatoria")
+            @Size(max = 200, message = "Máximo 200 caracteres")
+            String razonSocial,
+
+            @Schema(description = "A qué se dedica el negocio. Solo sale en la factura")
+            @Size(max = 300, message = "Máximo 300 caracteres")
+            String descripcion,
+
+            @Email(message = "No es un correo válido")
+            @Size(max = 100, message = "Máximo 100 caracteres")
+            String correo,
+
+            @Schema(example = "F002")
+            @NotNull(message = "La serie es obligatoria")
+            @Pattern(regexp = "F[A-Z0-9]{3}", message = "Empieza con F y tiene 4 letras o números, p. ej. F002")
+            String serieFactura,
+
+            @Schema(example = "B002")
+            @NotNull(message = "La serie es obligatoria")
+            @Pattern(regexp = "B[A-Z0-9]{3}", message = "Empieza con B y tiene 4 letras o números, p. ej. B002")
+            String serieBoleta) {
+    }
+
+    /** @param conLogo si tiene el logo del banco; si no, en la factura sale su nombre */
+    public record Cuenta(Long id, String banco, String numero, String cci, boolean conLogo) {
+    }
+
+    public record CuentaRequest(
+            @Schema(example = "Banco Demo")
+            @NotBlank(message = "El banco es obligatorio")
+            @Size(max = 40, message = "Máximo 40 caracteres")
+            String banco,
+
+            @Schema(example = "000-0000000-0-01")
+            @NotBlank(message = "El número de cuenta es obligatorio")
+            @Size(max = 30, message = "Máximo 30 caracteres")
+            String numero,
+
+            @Schema(example = "002-000-000000000001-01")
+            @Size(max = 30, message = "Máximo 30 caracteres")
+            String cci) {
+    }
+
+    // ------------------------------------------------------------------ comprobantes
+
+    /**
+     * @param numero  "F002-000012"
+     * @param mensaje si se aceptó, las observaciones de SUNAT (null si no hay); si no, por qué no se envió o se rechazó
+     */
+    public record Comprobante(Long id, TipoComprobante tipo, String numero, Instant emitidoEn, BigDecimal total,
+            EstadoComprobante estado, String mensaje) {
+    }
+
+    /**
+     * La facturación de un pedido despachado con nota.
+     *
+     * @param comprobante su factura o boleta (la última, si SUNAT rechazó alguna); null si no se ha facturado
+     */
+    public record DelPedido(Ambiente ambiente, Comprobante comprobante) {
+    }
+
+    /**
+     * Lo que se propone para facturar un pedido.
+     *
+     * @param documento RUC o DNI del cliente; null si no lo tiene
+     * @param vence     hasta cuándo tiene crédito; null si paga al contado, ya pagó o el plazo ya pasó
+     * @param plazoDias días de crédito del pedido, si tiene {@code vence}
+     */
+    public record Propuesta(Ambiente ambiente, String nota, TipoComprobante tipo, String documento, String nombre,
+            String direccion, LocalDate vence, Integer plazoDias, List<Linea> lineas, BigDecimal gravada, BigDecimal igv,
+            BigDecimal total) {
+    }
+
+    /** @param descripcion el producto y, en otro renglón, su lote */
+    public record Linea(String descripcion, String unidad, int cantidad, BigDecimal precio, BigDecimal total) {
+    }
+
+    /** @param vence null = al contado (la boleta siempre) */
+    public record EmitirRequest(
+            @NotNull(message = "Elige factura o boleta")
+            TipoComprobante tipo,
+
+            @Schema(description = "RUC para una factura; RUC, DNI o vacío para una boleta", example = "20000000001")
+            @Size(max = 11, message = "Máximo 11 dígitos")
+            String documento,
+
+            @Schema(description = "Razón social o nombre", example = "BOTICA EL EJEMPLO S.A.C.")
+            @Size(max = 200, message = "Máximo 200 caracteres")
+            String nombre,
+
+            @Size(max = 200, message = "Máximo 200 caracteres")
+            String direccion,
+
+            LocalDate vence,
+
+            @Schema(description = "El total que se revisó en la pantalla: si el pedido cambió mientras tanto, no se emite")
+            @NotNull(message = "Falta el total")
+            BigDecimal total) {
+    }
+}
