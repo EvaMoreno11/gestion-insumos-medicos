@@ -7,6 +7,8 @@ import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.List;
 
@@ -60,6 +62,11 @@ final class FirmaDigital {
 
     boolean vencido(Instant ahora) {
         return ahora.isAfter(certificado.getNotAfter().toInstant());
+    }
+
+    /** El último día en que vale. */
+    LocalDate vence(ZoneId zona) {
+        return LocalDate.ofInstant(certificado.getNotAfter().toInstant(), zona);
     }
 
     /** Agrega la firma al documento y devuelve su resumen (hash), que va impreso en el PDF. */

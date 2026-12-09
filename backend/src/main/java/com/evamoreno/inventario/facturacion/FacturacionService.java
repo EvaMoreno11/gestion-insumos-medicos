@@ -15,8 +15,12 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.w3c.dom.Document;
 
 import com.evamoreno.inventario.cliente.Cliente;
@@ -63,10 +67,12 @@ class FacturacionService {
     private final ConexionSunat sunat;
     private final TransactionTemplate transaccion;
     private final Clock clock;
+    private final String urlPublica;
 
     FacturacionService(PedidoService pedidos, ClienteRepository clientes, ConfiguracionFacturacion configuracion,
             NegocioService negocio, LogoService logo, Comprobantes comprobantes, EnvioDeComprobantes envio,
-            ConexionSunat sunat, TransactionTemplate transaccion, Clock clock) {
+            ConexionSunat sunat, TransactionTemplate transaccion, Clock clock,
+            @Value("${app.url-publica:}") String urlPublica) {
         this.pedidos = pedidos;
         this.clientes = clientes;
         this.configuracion = configuracion;
@@ -77,6 +83,7 @@ class FacturacionService {
         this.sunat = sunat;
         this.transaccion = transaccion;
         this.clock = clock;
+        this.urlPublica = urlPublica.strip().replaceAll("/+$", "");
     }
 
     /** Lo que se muestra para revisar antes de emitir. */
@@ -317,10 +324,11 @@ class FacturacionService {
     }
 
     /** Lo que se repite en todos los PDF: se lee una vez, aunque se impriman muchos. */
-    private record Impresion(Configuracion conf, String telefono, byte[] logo, List<FacturaPdf.CuentaImpresa> cuentas) {
+    private record Impresion(Configuracion conf, String telefono, byte[] logo, List<FacturaPdf.CuentaImpresa> cuentas,
+            String consulta) {
 
         byte[] pdf(Comprobantes.Guardado c) {
-            return FacturaPdf.generar(c, conf, telefono, logo, cuentas);
+            return FacturaPdf.generar(c, conf, telefono, logo, cuentas, consulta);
         }
     }
 
@@ -329,7 +337,22 @@ class FacturacionService {
         List<FacturaPdf.CuentaImpresa> cuentas = conf.cuentas().stream()
                 .map(cuenta -> new FacturaPdf.CuentaImpresa(cuenta, cuenta.conLogo() ? configuracion.logo(cuenta.id()) : null))
                 .toList();
-        return new Impresion(conf, negocio.obtener().telefono(), logo.obtener(), cuentas);
+        return new Impresion(conf, negocio.obtener().telefono(), logo.obtener(), cuentas, paginaDeConsulta());
+    }
+
+    /**
+     * La página pública donde el cliente consulta su comprobante: la dirección pública de la app (en Render, la de
+     * onrender.com) + /consulta. Si no está configurada, la dirección por la que se abrió la app; null fuera de una
+     * petición.
+     */
+    private String paginaDeConsulta() {
+        if (!urlPublica.isEmpty()) {
+            return urlPublica + "/consulta";
+        }
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes)) {
+            return null;
+        }
+        return ServletUriComponentsBuilder.fromCurrentContextPath().path("/consulta").toUriString();
     }
 
     private void exigirEncendida() {

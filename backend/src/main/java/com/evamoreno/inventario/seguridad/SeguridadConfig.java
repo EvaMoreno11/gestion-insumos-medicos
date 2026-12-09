@@ -6,6 +6,7 @@ import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
@@ -48,6 +49,9 @@ public class SeguridadConfig {
         http
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/api/health", "/api/auth/estado", "/api/auth/login", "/api/auth/configurar")
+                        .permitAll()
+                        // La página donde el cliente consulta su comprobante (pide los datos del comprobante)
+                        .requestMatchers(HttpMethod.GET, "/api/consulta", "/api/consulta/**")
                         .permitAll()
                         .requestMatchers("/api/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**")
                         .authenticated()

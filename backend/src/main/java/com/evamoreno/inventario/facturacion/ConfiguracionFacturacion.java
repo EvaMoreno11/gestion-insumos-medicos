@@ -14,6 +14,7 @@ import com.evamoreno.inventario.facturacion.FacturacionDto.Configuracion;
 import com.evamoreno.inventario.facturacion.FacturacionDto.ConfiguracionRequest;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Cuenta;
 import com.evamoreno.inventario.facturacion.FacturacionDto.CuentaRequest;
+import com.evamoreno.inventario.facturacion.FacturacionDto.Emisor;
 
 /**
  * Los datos con los que se factura y las cuentas bancarias que salen al final de la factura. Se escriben desde la app y
@@ -40,6 +41,13 @@ class ConfiguracionFacturacion {
         return leer("");
     }
 
+    /** Para la página pública de consulta: no trae nada más. */
+    @Transactional(readOnly = true)
+    public Emisor emisor() {
+        return jdbc.sql("SELECT razon_social, ruc FROM facturacion")
+                .query((rs, fila) -> new Emisor(rs.getString("razon_social"), rs.getString("ruc"))).single();
+    }
+
     /** Además la bloquea hasta que termine la transacción: así dos facturas no toman el mismo número. */
     Configuracion bloquear() {
         return leer(" FOR UPDATE");
@@ -52,7 +60,7 @@ class ConfiguracionFacturacion {
                         rs.getString("cci"), rs.getBoolean("con_logo")))
                 .list();
         return jdbc.sql("SELECT * FROM facturacion" + modo)
-                .query((rs, fila) -> new Configuracion(sunat.ambiente(), rs.getString("ruc"),
+                .query((rs, fila) -> new Configuracion(sunat.ambiente(), sunat.certificado(), rs.getString("ruc"),
                         rs.getString("razon_social"), rs.getString("descripcion"), rs.getString("correo"),
                         rs.getString("serie_factura"), rs.getString("serie_boleta"), rs.getString("serie_nota_factura"),
                         rs.getString("serie_nota_boleta"), cuentas))
