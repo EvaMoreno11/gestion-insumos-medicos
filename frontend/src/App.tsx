@@ -9,6 +9,7 @@ import { ClienteFormulario, Clientes } from './paginas/Clientes'
 import Cobranzas from './paginas/Cobranzas'
 import Facturas from './paginas/Facturas'
 import Configuracion from './paginas/Configuracion'
+import Consulta from './paginas/Consulta'
 import Descargas from './paginas/Descargas'
 import EditarLote from './paginas/EditarLote'
 import Entrada from './paginas/Entrada'
@@ -26,12 +27,25 @@ import Proveedores from './paginas/Proveedores'
 import { SesionProvider } from './sesion'
 import { cambioDePantalla } from './util/lugar'
 
-/** Rutas de la aplicación: cada pantalla tiene su propia dirección. Todas exigen haber iniciado sesión. */
+/** Rutas de la aplicación: cada pantalla tiene su propia dirección. Todas, menos /consulta, exigen haber iniciado sesión. */
 export default function App() {
   // En el celular, deslizar la pantalla cierra el teclado (en todas las pantallas)
   useCerrarTecladoAlDeslizar()
   return (
     <BrowserRouter>
+      <Routes>
+        {/* Pública: el cliente consulta su comprobante sin cuenta */}
+        <Route path="/consulta" element={<Consulta />} />
+        <Route path="*" element={<LaApp />} />
+      </Routes>
+    </BrowserRouter>
+  )
+}
+
+/** Todo lo demás pide haber iniciado sesión. */
+function LaApp() {
+  return (
+    <>
       <VolverAlLugar />
       <AvisoVersion />
       <SesionProvider>
@@ -76,7 +90,7 @@ export default function App() {
       </Routes>
       </AvisosProvider>
       </SesionProvider>
-    </BrowserRouter>
+    </>
   )
 }
 

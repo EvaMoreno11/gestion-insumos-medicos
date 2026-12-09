@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -28,6 +29,7 @@ import com.evamoreno.inventario.facturacion.DatosComprobante.Linea;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Receptor;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Referencia;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Comprobante;
+import com.evamoreno.inventario.facturacion.FacturacionDto.Consultado;
 import com.evamoreno.inventario.facturacion.FacturacionDto.DelPedido;
 import com.evamoreno.inventario.facturacion.FacturacionDto.EnLista;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Listado;
@@ -44,7 +46,7 @@ public class Comprobantes {
     /** "F002-000012", calculado en la base. */
     private static final String CODIGO = "%1$s.serie || '-' || lpad(%1$s.numero::text, 6, '0')";
     /** Un número de comprobante escrito en la búsqueda: "F002-12", "f002 000012"... */
-    private static final Pattern NUMERO_BUSCADO = Pattern.compile("([FB][A-Z0-9]{3})[- ]*0*(\\d{1,8})");
+    static final Pattern NUMERO_BUSCADO = Pattern.compile("([FB][A-Z0-9]{3})[- ]*0*(\\d{1,8})");
 
     private final JdbcClient jdbc;
     private final ConexionSunat sunat;
@@ -332,6 +334,52 @@ public class Comprobantes {
 
     private LocalDateTime local(OffsetDateTime momento) {
         return LocalDateTime.ofInstant(momento.toInstant(), clock.getZone());
+    }
+
+    // ------------------------------------------------------------------ consulta pública
+
+    /**
+     * El comprobante que coincide en los 4 datos. Los reales siempre; los de prueba solo mientras se factura en
+     * pruebas. Los rechazados no valen: no se encuentran.
+     *
+     * @param documento "" si es una boleta sin documento
+     */
+    Optional<Long> buscar(String serie, int numero, LocalDate fecha, BigDecimal total, String documento) {
+        return jdbc.sql("""
+                SELECT id FROM comprobante
+                WHERE serie = :serie AND numero = :numero AND total = :total
+                  AND coalesce(cliente_documento, '') = :documento
+                  AND emitido_en >= :inicio AND emitido_en < :fin
+                  AND estado <> 'RECHAZADO' AND ambiente IN ('PRODUCCION', :ambiente)
+                ORDER BY ambiente = 'PRODUCCION' DESC
+                LIMIT 1""")
+                .param("serie", serie).param("numero", numero).param("total", total).param("documento", documento)
+                .param("inicio", inicioDelDia(fecha)).param("fin", inicioDelDia(fecha.plusDays(1)))
+                .param("ambiente", sunat.ambiente().name())
+                .query(Long.class).optional();
+    }
+
+    Consultado consultado(Long id) {
+        return jdbc.sql("""
+                SELECT c.tipo, c.serie, c.numero, c.ambiente, c.emitido_en, c.cliente_documento, c.cliente_nombre,
+                       c.total, c.estado, a.emitido_en AS anulado_el, %s AS anulado_con, %s AS modifica
+                FROM comprobante c
+                LEFT JOIN comprobante a ON a.id = c.anulado_por
+                LEFT JOIN comprobante m ON m.id = c.modifica_id
+                WHERE c.id = :id""".formatted(CODIGO.formatted("a"), CODIGO.formatted("m")))
+                .param("id", id)
+                .query((rs, fila) -> {
+                    OffsetDateTime anuladoEl = rs.getObject("anulado_el", OffsetDateTime.class);
+                    return new Consultado(TipoComprobante.valueOf(rs.getString("tipo")),
+                            DatosComprobante.codigo(rs.getString("serie"), rs.getInt("numero")),
+                            Ambiente.valueOf(rs.getString("ambiente")),
+                            local(rs.getObject("emitido_en", OffsetDateTime.class)).toLocalDate(),
+                            rs.getString("cliente_documento"), rs.getString("cliente_nombre"),
+                            rs.getBigDecimal("total"), EstadoComprobante.valueOf(rs.getString("estado")),
+                            rs.getString("anulado_con"), anuladoEl == null ? null : local(anuladoEl).toLocalDate(),
+                            rs.getString("modifica"));
+                })
+                .optional().orElseThrow(() -> noExiste(id));
     }
 
     // ------------------------------------------------------------------ pantalla Facturas

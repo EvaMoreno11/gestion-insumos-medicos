@@ -1,5 +1,5 @@
 /** Una función por cada operación de la API. Las pantallas usan esto y no llaman a fetch directamente. */
-import { api, descargar } from './http'
+import { api, construirUrl, descargar } from './http'
 import type {
   Categoria,
   CategoriaPrecio,
@@ -7,7 +7,10 @@ import type {
   ClienteDetalle,
   ClienteResumen,
   Comprobante,
+  ComprobanteConsultado,
   ConfiguracionFacturacion,
+  DatosConsulta,
+  EmisorPublico,
   Cobranzas,
   CobroPagado,
   CorreccionLote,
@@ -404,4 +407,14 @@ export const facturacion = {
   /** Un .zip con el registro de ventas en Excel y el PDF, XML y constancia de SUNAT de cada uno */
   descargar: (desde: string, hasta: string) =>
     descargar(`/api/facturacion/comprobantes/descarga?${new URLSearchParams({ desde, hasta }).toString()}`),
+}
+
+/** La página pública donde el cliente ve y descarga su comprobante, sin cuenta */
+export const consulta = {
+  emisor: () => api<EmisorPublico>('/api/consulta'),
+  buscar: (datos: DatosConsulta) =>
+    api<ComprobanteConsultado>('/api/consulta/comprobante', { params: { ...datos } }),
+  /** Direcciones para descargar: llevan los mismos 4 datos */
+  pdf: (datos: DatosConsulta) => construirUrl('/api/consulta/comprobante/pdf', { ...datos }),
+  xml: (datos: DatosConsulta) => construirUrl('/api/consulta/comprobante/xml', { ...datos }),
 }

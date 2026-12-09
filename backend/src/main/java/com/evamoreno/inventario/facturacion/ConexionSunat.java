@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.evamoreno.inventario.common.ConflictoException;
+import com.evamoreno.inventario.facturacion.FacturacionDto.Certificado;
 
 /**
  * El ambiente de facturación, el certificado y el servicio de SUNAT, según las variables de entorno. Si algo está mal
@@ -73,11 +74,28 @@ class ConexionSunat {
         if (!conUsuario) {
             throw new ConflictoException("Falta el usuario SOL o su clave en la configuración del servidor");
         }
+        FirmaDigital cargada = cargada();
+        if (cargada.vencido(clock.instant())) {
+            throw new ConflictoException("El certificado digital ya venció: hay que renovarlo para facturar");
+        }
+        return cargada;
+    }
+
+    /** Hasta cuándo vale el certificado, para avisar antes de que venza. Null si la facturación está apagada. */
+    synchronized Certificado certificado() {
+        if (ambiente == Ambiente.APAGADO) {
+            return null;
+        }
+        try {
+            return new Certificado(cargada().vence(clock.getZone()), null);
+        } catch (ConflictoException e) {
+            return new Certificado(null, e.getMessage());
+        }
+    }
+
+    private FirmaDigital cargada() {
         if (firma == null) {
             firma = ambiente == Ambiente.PRODUCCION ? firmaReal() : firmaDePrueba();
-        }
-        if (firma.vencido(clock.instant())) {
-            throw new ConflictoException("El certificado digital ya venció: hay que renovarlo para facturar");
         }
         return firma;
     }

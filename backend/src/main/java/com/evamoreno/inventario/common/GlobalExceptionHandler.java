@@ -53,6 +53,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problema(HttpStatus.TOO_MANY_REQUESTS, "Cuenta bloqueada temporalmente", ex.getMessage());
     }
 
+    @ExceptionHandler(DemasiadosIntentosException.class)
+    ProblemDetail demasiadosIntentos(DemasiadosIntentosException ex) {
+        return problema(HttpStatus.TOO_MANY_REQUESTS, "Demasiados intentos", ex.getMessage());
+    }
+
     @ExceptionHandler(ConflictoException.class)
     ProblemDetail conflicto(ConflictoException ex) {
         return problema(HttpStatus.CONFLICT, "Conflicto", ex.getMessage());

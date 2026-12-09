@@ -16,6 +16,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -70,6 +71,7 @@ class FacturacionTest extends IntegracionTest {
         registro.add("app.facturacion.ambiente", () -> "PRUEBAS");
         registro.add("app.facturacion.url-envio", SUNAT::urlEnvio);
         registro.add("app.facturacion.url-consulta", SUNAT::urlConsulta);
+        registro.add("app.url-publica", () -> "https://inventario-demo.onrender.com/");
     }
 
     @BeforeEach
@@ -682,6 +684,12 @@ class FacturacionTest extends IntegracionTest {
     }
 
     @Test
+    void muestraHastaCuandoValeElCertificado() throws Exception {
+        mockMvc.perform(get(URL)).andExpect(jsonPath("$.certificado.vence").value("2046-12-03"))
+                .andExpect(jsonPath("$.certificado.problema").value(nullValue()));
+    }
+
+    @Test
     void revisaElRucYLasSeriesDeLaConfiguracion() throws Exception {
         String datos = """
                 {"ruc": "%s", "razonSocial": "EMPRESA DEMO S.A.C.", "serieFactura": "%s", "serieBoleta": "B002"}""";
@@ -697,6 +705,131 @@ class FacturacionTest extends IntegracionTest {
                 .andExpect(jsonPath("$.serieNotaFactura").value("FN01"))
                 .andExpect(jsonPath("$.serieNotaBoleta").value("BN01"));
         putJson(URL, datos.formatted("20000000001", "F002")).andExpect(jsonPath("$.serieNotaFactura").value("FN01"));
+    }
+
+    // ------------------------------------------------------------------ consulta pública
+
+    /** Sin sesión, desde esa dirección IP: el límite de intentos fallidos es por dirección. */
+    private ResultActions consultar(String archivo, String ip, String numero, String fecha, String total,
+            String documento) throws Exception {
+        return mockMvcSinSesion.perform(get("/api/consulta/comprobante" + archivo).param("numero", numero)
+                .param("fecha", fecha).param("total", total).param("documento", documento)
+                .with(peticion -> {
+                    peticion.setRemoteAddr(ip);
+                    return peticion;
+                }));
+    }
+
+    private ResultActions consultar(String ip, String numero, String fecha, String total, String documento)
+            throws Exception {
+        return consultar("", ip, numero, fecha, total, documento);
+    }
+
+    @Test
+    void elClienteVeYDescargaSuFacturaSinCuenta() throws Exception {
+        factura(despachadoDe118());
+        mockMvcSinSesion.perform(get("/api/consulta")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.razonSocial").value("EMPRESA DEMO S.A.C."))
+                .andExpect(jsonPath("$.ruc").value("20000000001"));
+        consultar("10.0.0.1", "F002-000001", "2026-06-15", "118.00", RUC_CLIENTE).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.tipo").value("FACTURA"))
+                .andExpect(jsonPath("$.numero").value("F002-000001"))
+                .andExpect(jsonPath("$.ambiente").value("PRUEBAS"))
+                .andExpect(jsonPath("$.fecha").value("2026-06-15"))
+                .andExpect(jsonPath("$.cliente").value("BOTICA EL EJEMPLO S.A.C."))
+                .andExpect(jsonPath("$.documento").value(RUC_CLIENTE))
+                .andExpect(jsonPath("$.total").value(118))
+                .andExpect(jsonPath("$.estado").value("ACEPTADO"))
+                .andExpect(jsonPath("$.anuladoCon").value(nullValue()));
+        // Escrito de otras formas
+        consultar("10.0.0.1", " f002-1 ", "2026-06-15", "S/ 118,00", " " + RUC_CLIENTE).andExpect(status().isOk());
+
+        byte[] pdf = consultar("/pdf", "10.0.0.1", "F002-000001", "2026-06-15", "118", RUC_CLIENTE)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andExpect(header().string("Content-Disposition",
+                        containsString("attachment; filename=\"20000000001-01-F002-000001.pdf\"")))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(texto(pdf)).contains("F002-000001", "Consúltala en:", "https://inventario-demo.onrender.com/consulta");
+        String xml = consultar("/xml", "10.0.0.1", "F002-000001", "2026-06-15", "118", RUC_CLIENTE)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", containsString("20000000001-01-F002-000001.xml")))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(xml).contains("F002-000001", "SignatureValue");
+
+        // Lo demás sigue pidiendo la sesión
+        mockMvcSinSesion.perform(get(URL + "/comprobantes")).andExpect(status().isUnauthorized());
+        mockMvcSinSesion.perform(get(URL)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void siUnDatoNoCoincideNoDiceCual() throws Exception {
+        factura(despachadoDe118());
+        List<List<String>> distintos = List.of(
+                List.of("F002-000002", "2026-06-15", "118", RUC_CLIENTE),
+                List.of("B002-000001", "2026-06-15", "118", RUC_CLIENTE),
+                List.of("F002-000001", "2026-06-14", "118", RUC_CLIENTE),
+                List.of("F002-000001", "2026-06-15", "118.01", RUC_CLIENTE),
+                List.of("F002-000001", "2026-06-15", "118", "20000000001"),
+                List.of("F002-000001", "2026-06-15", "118", ""));
+        for (List<String> d : distintos) {
+            consultar("10.0.0.2", d.get(0), d.get(1), d.get(2), d.get(3)).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.detail").value(ConsultaPublica.NO_ENCONTRADO));
+        }
+        // Mal escrito: se dice qué corregir
+        consultar("10.0.0.2", "123", "2026-06-15", "118", RUC_CLIENTE).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("F002-000123")));
+        consultar("10.0.0.2", "F002-1", "", "118", RUC_CLIENTE).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("fecha")));
+        consultar("10.0.0.2", "F002-1", "2026-06-15", "cero", RUC_CLIENTE).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("total")));
+        consultar("10.0.0.2", "F002-1", "2026-06-15", "118", "2012345678").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("11 números")));
+        consultar("10.0.0.2", "F002-1", "2026-06-15", "118", "20123456787").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("no es válido")));
+    }
+
+    @Test
+    void unaBoletaSinDocumentoSeConsultaConElDocumentoVacio() throws Exception {
+        emitir(despachadoDe118(), "BOLETA", null, "118").andExpect(status().isCreated());
+        consultar("10.0.0.3", "B002-000001", "2026-06-15", "118", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.tipo").value("BOLETA"))
+                .andExpect(jsonPath("$.documento").value(nullValue()));
+        consultar("10.0.0.3", "B002-000001", "2026-06-15", "118", "87654321").andExpect(status().isNotFound());
+    }
+
+    @Test
+    void laAnuladaDiceConQueNotaDeCreditoYLaNotaQueAnula() throws Exception {
+        anular(numero(factura(despachadoDe118()), "$.id"), "Devolución").andExpect(status().isCreated());
+        consultar("10.0.0.4", "F002-000001", "2026-06-15", "118", RUC_CLIENTE).andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("ACEPTADO"))
+                .andExpect(jsonPath("$.anuladoCon").value("FC02-000001"))
+                .andExpect(jsonPath("$.anuladoEl").value("2026-06-15"));
+        consultar("10.0.0.4", "FC02-000001", "2026-06-15", "118", RUC_CLIENTE).andExpect(status().isOk())
+                .andExpect(jsonPath("$.tipo").value("NOTA_CREDITO"))
+                .andExpect(jsonPath("$.modifica").value("F002-000001"));
+    }
+
+    @Test
+    void unaRechazadaNoSeEncuentra() throws Exception {
+        SUNAT.alEnviar = SunatDeMentira.rechazado(2017, "El RUC del cliente no existe");
+        factura(despachadoDe118()).andExpect(jsonPath("$.estado").value("RECHAZADO"));
+        consultar("10.0.0.5", "F002-000001", "2026-06-15", "118", RUC_CLIENTE).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void trasMuchosIntentosFallidosHayQueEsperar() throws Exception {
+        factura(despachadoDe118());
+        for (int i = 0; i < LimiteDeConsultas.FALLOS_POR_PERSONA; i++) {
+            consultar("10.0.0.6", "F002-000001", "2026-06-15", "1" + i, RUC_CLIENTE).andExpect(status().isNotFound());
+        }
+        // Aunque ahora acierte, espera; desde otra conexión, no
+        consultar("10.0.0.6", "F002-000001", "2026-06-15", "118", RUC_CLIENTE).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.detail", containsString("Espera 15 minutos")));
+        consultar("/pdf", "10.0.0.6", "F002-000001", "2026-06-15", "118", RUC_CLIENTE)
+                .andExpect(status().isTooManyRequests());
+        consultar("10.0.0.7", "F002-000001", "2026-06-15", "118", RUC_CLIENTE).andExpect(status().isOk());
     }
 
     private static MockMultipartFile png() throws IOException {

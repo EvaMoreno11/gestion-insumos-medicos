@@ -109,6 +109,10 @@ La facturación viene **apagada**: mientras no se configure, en la app no aparec
 
 `SUNAT_URL_ENVIO` y `SUNAT_URL_CONSULTA` solo sirven para las pruebas automáticas: en Render no se ponen.
 
+**Consulta de comprobantes:** los clientes ven y descargan los suyos en `https://TU-DIRECCION.onrender.com/consulta`, sin cuenta (esa dirección sale en cada PDF). No hay que configurar nada.
+
+**Renovar el certificado** (dura 3 años; un mes antes, Configuración → Facturación avisa): pide uno nuevo en SOL, conviértelo en texto como en el paso 1 y reemplaza `SUNAT_CERTIFICADO` y `SUNAT_CERTIFICADO_CLAVE`. Al guardar, Render reinicia la app y ya firma con el nuevo.
+
 ## 8. Si algo falla
 
 - **La app no abre o muestra un error:** en Render, servicio → **Logs**.

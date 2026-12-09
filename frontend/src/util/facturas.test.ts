@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { Comprobante, EstadoComprobante, Pedido } from '../api/tipos'
+import type { Comprobante, ComprobanteConsultado, EstadoComprobante, Pedido } from '../api/tipos'
 import {
   alCorregir,
+  avisoCertificado,
+  estadoConsultado,
+  referenciaConsultada,
   facturaVigente,
   fechasDelPeriodo,
   nombreDelPeriodo,
@@ -109,5 +112,73 @@ describe('periodo de la lista de facturas', () => {
     expect(nombreDelPeriodo('2026-12-01', '2026-12-09')).toBe('1 dic – 9 dic 2026')
     expect(nombreDelZip('2026-12-01', '2026-12-31')).toBe('facturas-diciembre-2026.zip')
     expect(nombreDelZip('2026-12-01', '2026-12-09')).toBe('facturas-2026-12-01-al-2026-12-09.zip')
+  })
+})
+
+describe('avisoCertificado', () => {
+  const vence = (fecha: string | null, problema: string | null = null) => ({ vence: fecha, problema })
+
+  it('dice hasta cuándo vale', () => {
+    expect(avisoCertificado(vence('2029-12-01'), '2026-12-09')).toEqual({
+      tipo: 'normal',
+      texto: 'Certificado digital: vale hasta el 01/12/2029',
+    })
+  })
+
+  it('avisa un mes antes de que venza', () => {
+    expect(avisoCertificado(vence('2027-01-09'), '2026-12-09').tipo).toBe('normal')
+    expect(avisoCertificado(vence('2027-01-08'), '2026-12-09')).toEqual({
+      tipo: 'alerta',
+      texto: 'El certificado digital vence el 08/01/2027 (en 30 días): pide uno nuevo en SOL para seguir facturando.',
+    })
+    expect(avisoCertificado(vence('2026-12-10'), '2026-12-09').texto).toContain('(mañana)')
+    expect(avisoCertificado(vence('2026-12-09'), '2026-12-09').texto).toContain('(hoy)')
+  })
+
+  it('avisa si ya venció o no se pudo abrir', () => {
+    expect(avisoCertificado(vence('2026-12-08'), '2026-12-09')).toEqual({
+      tipo: 'error',
+      texto: 'El certificado digital venció el 08/12/2026: pide uno nuevo en SOL para volver a facturar.',
+    })
+    expect(avisoCertificado(vence(null, 'Falta el certificado digital'), '2026-12-09')).toEqual({
+      tipo: 'error',
+      texto: 'Falta el certificado digital',
+    })
+  })
+})
+
+describe('consulta pública', () => {
+  const consultado = (cambios: Partial<ComprobanteConsultado> = {}): ComprobanteConsultado => ({
+    tipo: 'FACTURA',
+    numero: 'F002-000123',
+    ambiente: 'PRODUCCION',
+    fecha: '2026-12-08',
+    documento: '20123456786',
+    cliente: 'BOTICA EL EJEMPLO S.A.C.',
+    total: 398,
+    estado: 'ACEPTADO',
+    anuladoCon: null,
+    anuladoEl: null,
+    modifica: null,
+    ...cambios,
+  })
+
+  it('dice si está aceptada, anulada o enviándose', () => {
+    expect(estadoConsultado(consultado()).texto).toBe('Aceptada por SUNAT')
+    expect(estadoConsultado(consultado({ anuladoCon: 'FC02-000004' })).texto).toBe('Anulada')
+    expect(estadoConsultado(consultado({ estado: 'POR_ENVIAR' })).texto).toBe('Enviándose a SUNAT')
+  })
+
+  it('dice con qué se anuló o qué anula', () => {
+    expect(referenciaConsultada(consultado())).toBeNull()
+    expect(referenciaConsultada(consultado({ anuladoCon: 'FC02-000004', anuladoEl: '2026-12-09' }))).toBe(
+      'Anulada con la nota de crédito FC02-000004 del 09/12/2026',
+    )
+    expect(referenciaConsultada(consultado({ tipo: 'NOTA_CREDITO', modifica: 'F002-000123' }))).toBe(
+      'Anula la factura F002-000123',
+    )
+    expect(referenciaConsultada(consultado({ tipo: 'NOTA_CREDITO', modifica: 'B002-000045' }))).toBe(
+      'Anula la boleta B002-000045',
+    )
   })
 })

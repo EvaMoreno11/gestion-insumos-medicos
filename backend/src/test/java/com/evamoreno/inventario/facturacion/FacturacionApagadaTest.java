@@ -1,5 +1,6 @@
 package com.evamoreno.inventario.facturacion;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -9,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openpdf.text.pdf.PdfReader;
+import org.openpdf.text.pdf.parser.PdfTextExtractor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -63,6 +66,33 @@ class FacturacionApagadaTest extends IntegracionTest {
         corregir().andExpect(status().isOk());
         comprobante("PRODUCCION");
         corregir().andExpect(status().isConflict()).andExpect(jsonPath("$.detail", containsString("F002-000007")));
+    }
+
+    @Test
+    void sinFacturarSeSiguenConsultandoLosRealesPeroNoLosDePrueba() throws Exception {
+        mockMvc.perform(get("/api/facturacion")).andExpect(jsonPath("$.certificado").value(nullValue()));
+        for (String ambiente : new String[] { "PRUEBAS", "PRODUCCION" }) {
+            jdbc.sql("""
+                    INSERT INTO comprobante (pedido_id, ambiente, tipo, serie, numero, emitido_en, emisor_ruc,
+                        emisor_razon_social, emisor_nombre, cliente_documento, cliente_nombre, gravada, igv, total,
+                        estado, hash, xml)
+                    VALUES (:pedido, :ambiente, 'FACTURA', 'F002', :numero, '2026-06-15 12:00-05', '20000000001', 'DEMO',
+                        'Demo', '20123456786', 'BOTICA', 100, 18, 118, 'ACEPTADO', 'x', ''::bytea)""")
+                    .param("pedido", pedido).param("ambiente", ambiente)
+                    .param("numero", ambiente.equals("PRUEBAS") ? 8 : 9).update();
+        }
+        for (int numero : new int[] { 8, 9 }) {
+            mockMvcSinSesion.perform(get("/api/consulta/comprobante").param("numero", "F002-00000" + numero)
+                    .param("fecha", "2026-06-15").param("total", "118").param("documento", "20123456786"))
+                    .andExpect(numero == 8 ? status().isNotFound() : status().isOk());
+        }
+        // Sin la dirección pública configurada, el PDF dice la dirección por la que se abrió la app
+        byte[] pdf = mockMvcSinSesion.perform(get("/api/consulta/comprobante/pdf").param("numero", "F002-9")
+                .param("fecha", "2026-06-15").param("total", "118").param("documento", "20123456786"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (PdfReader lector = new PdfReader(pdf)) {
+            assertThat(new PdfTextExtractor(lector).getTextFromPage(1)).contains("http://localhost/consulta");
+        }
     }
 
     private void comprobante(String ambiente) {

@@ -1,6 +1,13 @@
 import type { ConsultaPeriodo } from '../api/recursos'
-import type { Comprobante, EstadoComprobante, Pedido, TipoComprobante } from '../api/tipos'
-import { diaLocal, mesLargo, rangoFechas } from './formato'
+import type {
+  CertificadoDigital,
+  Comprobante,
+  ComprobanteConsultado,
+  EstadoComprobante,
+  Pedido,
+  TipoComprobante,
+} from '../api/tipos'
+import { diaLocal, fechaDia, mesLargo, rangoFechas } from './formato'
 
 export const ESTADOS: Record<EstadoComprobante, { texto: string; color: 'verde' | 'ambar' | 'rojo' }> = {
   ACEPTADO: { texto: 'Aceptada', color: 'verde' },
@@ -100,4 +107,69 @@ export function nombreDelPeriodo(desde: string, hasta: string): string {
 export function nombreDelZip(desde: string, hasta: string): string {
   const mes = mesCompleto(desde, hasta)
   return `facturas-${mes ? mesLargo(mes).replace(' ', '-') : `${desde}-al-${hasta}`}.zip`
+}
+
+// ------------------------------------------------------------------ certificado digital
+
+/** Con cuántos días de anticipación se avisa que el certificado vence (dura 3 años). */
+export const AVISAR_CERTIFICADO_DIAS = 30
+
+/** Días de un día a otro (aaaa-mm-dd): negativo si ya pasó. */
+function diasHasta(dia: string, hoy: string): number {
+  const [a1, m1, d1] = hoy.split('-').map(Number)
+  const [a2, m2, d2] = dia.split('-').map(Number)
+  return Math.round((Date.UTC(a2, m2 - 1, d2) - Date.UTC(a1, m1 - 1, d1)) / 86_400_000)
+}
+
+/** Qué decir del certificado en Configuración: hasta cuándo vale, y un aviso si vence en un mes o ya venció. */
+export function avisoCertificado(
+  certificado: CertificadoDigital,
+  hoy: string = diaLocal(),
+): { tipo: 'normal' | 'alerta' | 'error'; texto: string } {
+  if (!certificado.vence) {
+    return { tipo: 'error', texto: certificado.problema ?? 'No se pudo abrir el certificado digital' }
+  }
+  const fecha = fechaDia(certificado.vence)
+  const dias = diasHasta(certificado.vence, hoy)
+  if (dias < 0) {
+    return { tipo: 'error', texto: `El certificado digital venció el ${fecha}: pide uno nuevo en SOL para volver a facturar.` }
+  }
+  if (dias <= AVISAR_CERTIFICADO_DIAS) {
+    const cuando = dias === 0 ? 'hoy' : dias === 1 ? 'mañana' : `en ${dias} días`
+    return {
+      tipo: 'alerta',
+      texto: `El certificado digital vence el ${fecha} (${cuando}): pide uno nuevo en SOL para seguir facturando.`,
+    }
+  }
+  return { tipo: 'normal', texto: `Certificado digital: vale hasta el ${fecha}` }
+}
+
+// ------------------------------------------------------------------ consulta pública
+
+/** Como sale arriba en el PDF */
+export const TITULOS: Record<TipoComprobante, string> = {
+  FACTURA: 'Factura electrónica',
+  BOLETA: 'Boleta de venta electrónica',
+  NOTA_CREDITO: 'Nota de crédito electrónica',
+}
+
+/** El estado que ve el cliente: anulada, aceptada o todavía enviándose. */
+export function estadoConsultado(c: ComprobanteConsultado): { texto: string; color: 'verde' | 'ambar' | 'gris' } {
+  if (c.anuladoCon) {
+    return { texto: 'Anulada', color: 'gris' }
+  }
+  return c.estado === 'ACEPTADO'
+    ? { texto: 'Aceptada por SUNAT', color: 'verde' }
+    : { texto: 'Enviándose a SUNAT', color: 'ambar' }
+}
+
+/** "Anulada con la nota de crédito FC02-000004 del 09/12/2026", "Anula la factura F002-000123" o null. */
+export function referenciaConsultada(c: ComprobanteConsultado): string | null {
+  if (c.anuladoCon) {
+    return `Anulada con la nota de crédito ${c.anuladoCon}${c.anuladoEl ? ` del ${fechaDia(c.anuladoEl)}` : ''}`
+  }
+  if (c.modifica) {
+    return `Anula la ${c.modifica.startsWith('B') ? 'boleta' : 'factura'} ${c.modifica}`
+  }
+  return null
 }

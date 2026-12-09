@@ -54,13 +54,16 @@ final class FacturaPdf {
     private FacturaPdf() {
     }
 
-    /** @param logo el del negocio en PNG; null = sin logo */
+    /**
+     * @param logo     el del negocio en PNG; null = sin logo
+     * @param consulta la página donde el cliente consulta su comprobante; null = no sale
+     */
     static byte[] generar(Comprobantes.Guardado comprobante, Configuracion conf, String telefono, byte[] logo,
-            List<CuentaImpresa> cuentas) {
+            List<CuentaImpresa> cuentas, String consulta) {
         DatosComprobante d = comprobante.datos();
         return HojasPdf.generar(encabezado(comprobante, conf, telefono, logo), d.lineas().size(),
                 (desde, hasta) -> tabla(d.lineas(), desde, hasta),
-                cierre(d, comprobante.hash(), d.referencia() == null ? cuentas : List.of()));
+                cierre(d, comprobante.hash(), d.referencia() == null ? cuentas : List.of(), consulta));
     }
 
     // ------------------------------------------------------------------ encabezado
@@ -132,7 +135,7 @@ final class FacturaPdf {
     // ------------------------------------------------------------------ final
 
     /** El total en letras, el QR con los totales y, abajo, la cuota y las cuentas bancarias. */
-    private static PdfPTable cierre(DatosComprobante d, String hash, List<CuentaImpresa> cuentas) {
+    private static PdfPTable cierre(DatosComprobante d, String hash, List<CuentaImpresa> cuentas, String consulta) {
         PdfPTable cierre = new PdfPTable(1);
         cierre.setWidthPercentage(100);
         PdfPCell letras = EstiloPdf.celda("SON: " + MontoEnLetras.soles(d.total()), EstiloPdf.CELDA_NEGRITA,
@@ -146,8 +149,9 @@ final class FacturaPdf {
         qr.setBorder(Rectangle.NO_BORDER);
         qr.setPadding(0);
         qrYTotales.addCell(qr);
-        qrYTotales.addCell(EstiloPdf.celda("Representación impresa de la " + d.tipo().titulo().toLowerCase()
-                + ".\nCódigo de la firma: " + hash, EstiloPdf.CELDA_CHICA, Element.ALIGN_LEFT));
+        qrYTotales.addCell(EstiloPdf.celda("Representación impresa de la " + d.tipo().titulo().toLowerCase() + "."
+                + (consulta == null ? "" : "\nConsúltala en: " + consulta) + "\nCódigo de la firma: " + hash,
+                EstiloPdf.CELDA_CHICA, Element.ALIGN_LEFT));
         qrYTotales.addCell(suelta(totales(d)));
         cierre.addCell(sinBorde(qrYTotales, 0));
 

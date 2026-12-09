@@ -21,6 +21,8 @@ import java.security.cert.CertificateFactory;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Base64;
+import java.time.Clock;
+import java.time.ZoneId;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,6 +39,7 @@ import com.evamoreno.inventario.facturacion.DatosComprobante.Emisor;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Linea;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Receptor;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Referencia;
+import com.evamoreno.inventario.facturacion.FacturacionDto.Certificado;
 
 /** Lo que SUNAT revisa de un comprobante: los montos, el IGV, los documentos, las unidades y la firma. */
 class ReglasDeSunatTest {
@@ -186,6 +189,19 @@ class ReglasDeSunatTest {
         byte[] p12 = p12();
         assertThatThrownBy(() -> FirmaDigital.de(p12, contrasena)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("contraseña");
+    }
+
+    @Test
+    void enProduccionAvisaHastaCuandoValeElCertificadoOQueFalta() throws IOException {
+        Clock lima = Clock.system(ZoneId.of("America/Lima"));
+        String certificado = Base64.getEncoder().encodeToString(p12());
+        assertThat(new ConexionSunat("PRODUCCION", certificado, "prueba123", "USUARIO1", "clave", "", "", lima)
+                .certificado()).isEqualTo(new Certificado(LocalDate.of(2046, 12, 3), null));
+        assertThat(new ConexionSunat("PRODUCCION", certificado, "otra", "USUARIO1", "clave", "", "", lima)
+                .certificado().problema()).contains("contraseña");
+        assertThat(new ConexionSunat("PRODUCCION", "", "", "USUARIO1", "clave", "", "", lima).certificado())
+                .isEqualTo(new Certificado(null, "Falta el certificado digital en la configuración del servidor"));
+        assertThat(new ConexionSunat("APAGADO", "", "", "", "", "", "", lima).certificado()).isNull();
     }
 
     private static Document comprobante() {

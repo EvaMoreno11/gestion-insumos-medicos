@@ -22,9 +22,17 @@ public final class FacturacionDto {
 
     // ------------------------------------------------------------------ configuración
 
-    public record Configuracion(Ambiente ambiente, String ruc, String razonSocial, String descripcion, String correo,
-            String serieFactura, String serieBoleta, String serieNotaFactura, String serieNotaBoleta,
-            List<Cuenta> cuentas) {
+    /** @param certificado hasta cuándo vale el certificado digital; null si la facturación está apagada */
+    public record Configuracion(Ambiente ambiente, Certificado certificado, String ruc, String razonSocial,
+            String descripcion, String correo, String serieFactura, String serieBoleta, String serieNotaFactura,
+            String serieNotaBoleta, List<Cuenta> cuentas) {
+    }
+
+    /**
+     * @param vence    el último día en que vale (dura 3 años); null si no se pudo abrir
+     * @param problema por qué no se pudo abrir: falta, o la contraseña no es la suya
+     */
+    public record Certificado(LocalDate vence, String problema) {
     }
 
     public record ConfiguracionRequest(
@@ -144,6 +152,38 @@ public final class FacturacionDto {
     public record Propuesta(Ambiente ambiente, String nota, TipoComprobante tipo, String documento, String nombre,
             String direccion, LocalDate vence, Integer plazoDias, List<Linea> lineas, BigDecimal gravada, BigDecimal igv,
             BigDecimal total) {
+    }
+
+    // ------------------------------------------------------------------ consulta pública
+
+    /** Quién emite: sale arriba en la página de consulta. Null si aún no se llenan los datos de facturación. */
+    public record Emisor(String razonSocial, String ruc) {
+    }
+
+    /**
+     * Los 4 datos que el cliente copia de su comprobante para verlo y descargarlo. Se reciben como texto para responder
+     * con un mensaje claro si algo está mal escrito.
+     *
+     * @param numero    "F002-000123"
+     * @param fecha     de emisión (aaaa-mm-dd)
+     * @param total     "398.00"
+     * @param documento RUC o DNI del cliente; vacío si es una boleta sin documento
+     */
+    public record DatosConsulta(String numero, String fecha, String total, String documento) {
+    }
+
+    /**
+     * Lo que ve el cliente de su comprobante.
+     *
+     * @param ambiente   PRUEBAS si es de prueba (sin valor legal)
+     * @param fecha      día de emisión
+     * @param documento  RUC o DNI del cliente; null si es una boleta sin documento
+     * @param anuladoCon la nota de crédito aceptada que lo anula, y {@code anuladoEl} su fecha
+     * @param modifica   en una nota de crédito, la factura o boleta que anula
+     */
+    public record Consultado(TipoComprobante tipo, String numero, Ambiente ambiente, LocalDate fecha,
+            String documento, String cliente, BigDecimal total, EstadoComprobante estado, String anuladoCon,
+            LocalDate anuladoEl, String modifica) {
     }
 
     /** @param descripcion el producto y, en otro renglón, su lote */
