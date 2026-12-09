@@ -624,6 +624,8 @@ export interface EstadoSesion {
   /** true si para crear la primera cuenta se pide el código de configuración */
   requiereCodigo: boolean
   negocio: string
+  /** APAGADO: el menú no muestra Facturas; null sin sesión */
+  facturacion: AmbienteFacturacion | null
 }
 
 // ---------------------------------------------------------------- configuración
@@ -795,7 +797,8 @@ export interface MovimientoHistorial {
 
 /** APAGADO: no se ve nada de facturación. PRUEBAS: van al ambiente de pruebas de SUNAT, sin valor legal. */
 export type AmbienteFacturacion = 'APAGADO' | 'PRUEBAS' | 'PRODUCCION'
-export type TipoComprobante = 'FACTURA' | 'BOLETA'
+/** NOTA_CREDITO: anula una factura o boleta (por el total) */
+export type TipoComprobante = 'FACTURA' | 'BOLETA' | 'NOTA_CREDITO'
 /** POR_ENVIAR: SUNAT aún no respondió (la app la vuelve a enviar sola) */
 export type EstadoComprobante = 'POR_ENVIAR' | 'ACEPTADO' | 'RECHAZADO'
 
@@ -809,12 +812,47 @@ export interface Comprobante {
   estado: EstadoComprobante
   /** Aceptado: observaciones de SUNAT (o null); si no, por qué no se envió o se rechazó */
   mensaje: string | null
+  /** Solo en una nota de crédito: por qué se anuló */
+  motivo: string | null
 }
 
 export interface FacturacionDelPedido {
   ambiente: AmbienteFacturacion
-  /** La última (si SUNAT rechazó alguna); null si no se ha facturado */
+  /** La última (si SUNAT rechazó alguna o se anuló); null si no se ha facturado */
   comprobante: Comprobante | null
+  /** La última que anula `comprobante`; si SUNAT la aceptó, el comprobante está anulado */
+  notaCredito: Comprobante | null
+}
+
+/** Una fila de la lista de Facturas */
+export interface ComprobanteEnLista {
+  id: number
+  pedidoId: number
+  tipo: TipoComprobante
+  numero: string
+  emitidoEn: string
+  /** RUC o DNI del cliente; null si es una boleta sin documento */
+  documento: string | null
+  cliente: string
+  gravada: number
+  igv: number
+  total: number
+  estado: EstadoComprobante
+  /** La nota de crédito aceptada que lo anula */
+  anuladoCon: string | null
+  /** En una nota de crédito: la factura o boleta que anula */
+  modifica: string | null
+  motivo: string | null
+  /** Número de la nota de pedido */
+  nota: string | null
+}
+
+export interface ListadoComprobantes {
+  ambiente: AmbienteFacturacion
+  /** Lo facturado en el periodo: las notas de crédito restan y los rechazados no cuentan */
+  total: number
+  igv: number
+  comprobantes: Pagina<ComprobanteEnLista>
 }
 
 export interface LineaFactura {
@@ -859,5 +897,8 @@ export interface ConfiguracionFacturacion {
   correo: string | null
   serieFactura: string
   serieBoleta: string
+  /** Notas de crédito que anulan una factura (FC02) o una boleta (BC02) */
+  serieNotaFactura: string
+  serieNotaBoleta: string
   cuentas: CuentaBancaria[]
 }

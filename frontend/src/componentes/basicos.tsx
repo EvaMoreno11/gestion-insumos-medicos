@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 
 // ---------------------------------------------------------------- botones
 
-type Variante = 'primario' | 'secundario' | 'contorno' | 'peligro' | 'texto'
+type Variante = 'primario' | 'secundario' | 'contorno' | 'peligro' | 'grave' | 'texto'
 
 const ESTILOS: Record<Variante, string> = {
   primario: 'bg-marca-boton text-blanco active:bg-marca-oscuro disabled:bg-slate-300',
@@ -11,6 +11,8 @@ const ESTILOS: Record<Variante, string> = {
   /** Blanco con borde gris claro y letras plomo: los botones "+ Nuevo…" del pie de las listas */
   contorno: 'bg-white text-slate-700 border-2 border-slate-300 active:bg-slate-100 lg:hover:bg-slate-50 disabled:text-slate-400',
   peligro: 'bg-white text-red-700 border border-red-200 active:bg-red-50 disabled:text-slate-400',
+  /** Rojo lleno: confirma algo que no se puede deshacer (emitir una nota de crédito) */
+  grave: 'bg-red-700 text-blanco active:bg-red-800 disabled:bg-slate-300',
   texto: 'text-marca active:bg-marca-claro disabled:text-slate-400',
 }
 

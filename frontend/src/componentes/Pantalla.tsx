@@ -43,6 +43,8 @@ interface Seccion {
   /** El contador va en rojo: algo ya se pasó de fecha */
   urgente?: boolean
   textoAviso?: (n: number) => string
+  /** Solo se ve con la facturación encendida */
+  conFacturacion?: boolean
 }
 
 const SECCIONES: Seccion[] = [
@@ -59,6 +61,7 @@ const SECCIONES: Seccion[] = [
     urgente: true,
     textoAviso: (n) => `${n} ${n === 1 ? 'cliente' : 'clientes'} con cobros vencidos`,
   },
+  { a: '/facturas', icono: '📄', titulo: 'Facturas', conFacturacion: true },
   {
     a: '/proveedores',
     icono: '🏭',
@@ -88,9 +91,10 @@ function Logo() {
 /** Los enlaces del menú, con sus contadores. "compacto": solo iconos (la barra lateral cerrada de la PC). */
 function EnlacesMenu({ compacto = false, onElegir }: { compacto?: boolean; onElegir?: () => void }) {
   const avisos = useAvisos()
+  const { facturacion } = useSesion()
   return (
     <nav className={`flex-1 space-y-0.5 overflow-y-auto ${compacto ? 'px-2 py-2' : 'p-2'}`}>
-      {SECCIONES.map((s) => {
+      {SECCIONES.filter((s) => !s.conFacturacion || facturacion !== 'APAGADO').map((s) => {
         const cantidad = s.aviso ? avisos[s.aviso] : undefined
         const conAviso = cantidad !== undefined && cantidad > 0
         return (
