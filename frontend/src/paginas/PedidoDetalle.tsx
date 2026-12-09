@@ -15,10 +15,12 @@ import {
   SelectorCategoria,
   SelectorDocumento,
 } from '../componentes/dominio'
+import { TarjetaFactura } from '../componentes/factura'
 import { CambiarLotes } from '../componentes/lotes'
 import { Pantalla } from '../componentes/Pantalla'
 import { useVisorPdf } from '../componentes/useVisorPdf'
 import { compartirODescargar } from '../util/archivos'
+import { facturaVigente } from '../util/facturas'
 import { dinero, fechaCorta, leerDecimal, leerEntero, mesAnio, porcentaje as textoPorcentaje, unir, debajoDelCosto } from '../util/formato'
 
 export default function PedidoDetalle() {
@@ -198,7 +200,15 @@ export default function PedidoDetalle() {
           nota={nota}
           hoja={hojaPendiente}
           onDespachar={despachar}
-          onCorregir={() => setCorrigiendo(true)}
+          onCorregir={() => {
+            const factura = facturaVigente(pedido)
+            if (factura) {
+              setError(`La nota ya tiene la ${factura.tipo.toLowerCase()} ${factura.numero}: no se puede corregir.`)
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            } else {
+              setCorrigiendo(true)
+            }
+          }}
         />
       }
     >
@@ -223,6 +233,13 @@ export default function PedidoDetalle() {
               </Boton>
             )}
           </Aviso>
+        )}
+        {pedido.facturacion && (
+          <TarjetaFactura
+            pedido={pedido}
+            facturacion={pedido.facturacion}
+            onCambio={async () => setPedido(await pedidos.obtener(pedido.id))}
+          />
         )}
         {pedido.cobro && <TarjetaCobro pedido={pedido} cobro={pedido.cobro} ocupado={ocupado} aplicar={aplicar} />}
         {pedido.correcciones.length > 0 && <HistorialCorrecciones correcciones={pedido.correcciones} />}

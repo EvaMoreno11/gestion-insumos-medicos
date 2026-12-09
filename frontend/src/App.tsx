@@ -14,6 +14,7 @@ import Entrada from './paginas/Entrada'
 import Importar from './paginas/Importar'
 import Inicio from './paginas/Inicio'
 import Inventario from './paginas/Inventario'
+import Facturar from './paginas/Facturar'
 import PedidoDetalle from './paginas/PedidoDetalle'
 import PedidoNuevo from './paginas/PedidoNuevo'
 import Pedidos from './paginas/Pedidos'
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="/pedidos" element={<Pedidos />} />
         <Route path="/pedidos/nuevo" element={<PedidoNuevo />} />
         <Route path="/pedidos/:id" element={<PedidoDetalle />} />
+        <Route path="/pedidos/:id/facturar" element={<Facturar />} />
         <Route path="/por-comprar" element={<PorComprar />} />
         <Route path="/alertas" element={<Alertas />} />
         <Route path="/cobranzas" element={<Cobranzas />} />

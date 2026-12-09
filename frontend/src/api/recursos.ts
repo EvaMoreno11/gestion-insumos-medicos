@@ -6,6 +6,8 @@ import type {
   ClienteDatos,
   ClienteDetalle,
   ClienteResumen,
+  Comprobante,
+  ConfiguracionFacturacion,
   Cobranzas,
   CobroPagado,
   CorreccionLote,
@@ -31,6 +33,8 @@ import type {
   ProductoDatos,
   ProductoDetalle,
   ProductoResumen,
+  PropuestaFactura,
+  TipoComprobante,
   Proveedor,
   ResultadoImportacion,
   ResultadoImportacionClientes,
@@ -98,6 +102,7 @@ export const rutas = {
   hoja: (id: number, hoja: HojaPendiente) => `/api/pedidos/${id}/${hoja}.pdf`,
   catalogo: (formato: 'pdf' | 'xlsx', clienteId?: number) =>
     `/api/exportar/catalogo.${formato}${clienteId === undefined ? '' : `?clienteId=${clienteId}`}`,
+  comprobante: (id: number) => `/api/facturacion/comprobantes/${id}/pdf`,
 }
 
 export const movimientos = {
@@ -331,4 +336,60 @@ export const proveedores = {
     api<DeudaProveedor>(`/api/proveedores/deudas/${id}/pagos`, { metodo: 'POST', cuerpo: pago }),
   eliminarPago: (id: number, pagoId: number) =>
     api<DeudaProveedor>(`/api/proveedores/deudas/${id}/pagos/${pagoId}`, { metodo: 'DELETE' }),
+}
+
+export interface DatosFacturacion {
+  ruc: string
+  razonSocial: string
+  descripcion: string | null
+  correo: string | null
+  serieFactura: string
+  serieBoleta: string
+}
+
+export interface DatosCuenta {
+  banco: string
+  numero: string
+  cci: string | null
+}
+
+/** Facturas y boletas electrónicas, enviadas directo a SUNAT */
+export const facturacion = {
+  obtener: () => api<ConfiguracionFacturacion>('/api/facturacion'),
+  guardar: (datos: DatosFacturacion) =>
+    api<ConfiguracionFacturacion>('/api/facturacion', { metodo: 'PUT', cuerpo: datos }),
+  agregarCuenta: (datos: DatosCuenta) =>
+    api<ConfiguracionFacturacion>('/api/facturacion/cuentas', { metodo: 'POST', cuerpo: datos }),
+  cambiarCuenta: (id: number, datos: DatosCuenta) =>
+    api<ConfiguracionFacturacion>(`/api/facturacion/cuentas/${id}`, { metodo: 'PUT', cuerpo: datos }),
+  quitarCuenta: (id: number) =>
+    api<ConfiguracionFacturacion>(`/api/facturacion/cuentas/${id}`, { metodo: 'DELETE' }),
+  /** El logo del banco en PNG; null si no tiene */
+  logoCuenta: async (id: number) => {
+    const imagen = await descargar(`/api/facturacion/cuentas/${id}/logo`)
+    return imagen.size > 0 ? imagen : null
+  },
+  subirLogoCuenta: (id: number, archivo: File) => {
+    const formulario = new FormData()
+    formulario.append('archivo', archivo)
+    return api<ConfiguracionFacturacion>(`/api/facturacion/cuentas/${id}/logo`, { metodo: 'POST', formulario })
+  },
+  quitarLogoCuenta: (id: number) =>
+    api<ConfiguracionFacturacion>(`/api/facturacion/cuentas/${id}/logo`, { metodo: 'DELETE' }),
+  /** Cómo saldría la factura o boleta del pedido */
+  propuesta: (pedidoId: number) => api<PropuestaFactura>(`/api/facturacion/pedidos/${pedidoId}`),
+  /** Emite y envía a SUNAT. El total es el que se revisó: si el pedido cambió, no se emite */
+  emitir: (
+    pedidoId: number,
+    datos: {
+      tipo: TipoComprobante
+      documento: string | null
+      nombre: string | null
+      direccion: string | null
+      vence: string | null
+      total: number
+    },
+  ) => api<Comprobante>(`/api/facturacion/pedidos/${pedidoId}`, { metodo: 'POST', cuerpo: datos }),
+  /** Vuelve a enviar uno que SUNAT aún no respondió */
+  enviar: (id: number) => api<Comprobante>(`/api/facturacion/comprobantes/${id}/enviar`, { metodo: 'POST' }),
 }
