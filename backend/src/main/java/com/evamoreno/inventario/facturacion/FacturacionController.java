@@ -1,6 +1,7 @@
 package com.evamoreno.inventario.facturacion;
 
 import java.io.IOException;
+import java.time.LocalDate;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -15,25 +16,30 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.evamoreno.inventario.facturacion.FacturacionDto.AnularRequest;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Comprobante;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Configuracion;
 import com.evamoreno.inventario.facturacion.FacturacionDto.ConfiguracionRequest;
 import com.evamoreno.inventario.facturacion.FacturacionDto.CuentaRequest;
 import com.evamoreno.inventario.facturacion.FacturacionDto.EmitirRequest;
+import com.evamoreno.inventario.facturacion.FacturacionDto.Listado;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Propuesta;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/facturacion")
-@Tag(name = "Facturación", description = "Facturas y boletas electrónicas, enviadas directo a SUNAT")
+@Tag(name = "Facturación", description = "Facturas, boletas y notas de crédito electrónicas, enviadas directo a SUNAT")
 class FacturacionController {
 
     private final FacturacionService service;
@@ -66,8 +72,44 @@ class FacturacionController {
         return service.enviar(id);
     }
 
+    @PostMapping("/comprobantes/{id}/anular")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Anular una factura o boleta aceptada con una nota de crédito por el total",
+            description = "Devuelve la nota de crédito. Cuando SUNAT la acepta, la nota de pedido se puede corregir y "
+                    + "facturar de nuevo.")
+    public Comprobante anular(@PathVariable Long id, @Valid @RequestBody AnularRequest datos) {
+        return service.anular(id, datos);
+    }
+
+    @GetMapping("/comprobantes")
+    @Operation(summary = "Comprobantes emitidos, del más reciente al más antiguo",
+            description = "Busca por cliente, RUC o DNI, o número. Trae cuánto suman: las notas de crédito restan y los "
+                    + "rechazados no cuentan.")
+    public Listado listar(
+            @Parameter(description = "Primer día, inclusive (aaaa-mm-dd)") @RequestParam(required = false) LocalDate desde,
+            @Parameter(description = "Último día, inclusive (aaaa-mm-dd)") @RequestParam(required = false) LocalDate hasta,
+            @RequestParam(required = false) String buscar,
+            @RequestParam(defaultValue = "0") int pagina,
+            @RequestParam(defaultValue = "50") int tamano) {
+        return service.listar(desde, hasta, buscar, pagina, tamano);
+    }
+
+    @GetMapping("/comprobantes/descarga")
+    @Operation(summary = "Descargar los comprobantes de un periodo (.zip)",
+            description = "Trae el registro de ventas en Excel y, de cada comprobante, su PDF, su XML y la constancia de "
+                    + "SUNAT.")
+    public void descargar(@RequestParam LocalDate desde, @RequestParam LocalDate hasta, HttpServletResponse respuesta)
+            throws IOException {
+        service.exigirDescarga(desde, hasta);
+        String nombre = "comprobantes-" + desde + (desde.equals(hasta) ? "" : "-al-" + hasta) + ".zip";
+        respuesta.setContentType("application/zip");
+        respuesta.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename(nombre).build().toString());
+        service.descargar(desde, hasta, respuesta.getOutputStream()); // se arma mientras se envía
+    }
+
     @GetMapping("/comprobantes/{id}/pdf")
-    @Operation(summary = "Ver la factura o boleta en PDF")
+    @Operation(summary = "Ver la factura, boleta o nota de crédito en PDF")
     public ResponseEntity<byte[]> pdf(@PathVariable Long id) {
         FacturacionService.Pdf pdf = service.pdf(id);
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)

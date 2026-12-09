@@ -1,5 +1,6 @@
 package com.evamoreno.inventario.facturacion;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -8,23 +9,42 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import com.evamoreno.inventario.common.ConflictoException;
+import com.evamoreno.inventario.common.Pagina;
 import com.evamoreno.inventario.common.RecursoNoEncontradoException;
+import com.evamoreno.inventario.common.TextoBusqueda;
 import com.evamoreno.inventario.facturacion.ClienteSunat.Respuesta;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Emisor;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Linea;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Receptor;
+import com.evamoreno.inventario.facturacion.DatosComprobante.Referencia;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Comprobante;
 import com.evamoreno.inventario.facturacion.FacturacionDto.DelPedido;
+import com.evamoreno.inventario.facturacion.FacturacionDto.EnLista;
+import com.evamoreno.inventario.facturacion.FacturacionDto.Listado;
 
-/** Las facturas y boletas guardadas. Las del ambiente de pruebas no cuentan cuando se pasa a producción. */
+/**
+ * Las facturas, boletas y notas de crédito guardadas. Las del ambiente de pruebas no cuentan cuando se pasa a
+ * producción.
+ */
 @Repository
 public class Comprobantes {
+
+    private static final int TAMANO_MAXIMO_PAGINA = 100;
+    private static final String COLUMNAS = "id, tipo, serie, numero, emitido_en, total, estado, mensaje, motivo";
+    /** "F002-000012", calculado en la base. */
+    private static final String CODIGO = "%1$s.serie || '-' || lpad(%1$s.numero::text, 6, '0')";
+    /** Un número de comprobante escrito en la búsqueda: "F002-12", "f002 000012"... */
+    private static final Pattern NUMERO_BUSCADO = Pattern.compile("([FB][A-Z0-9]{3})[- ]*0*(\\d{1,8})");
 
     private final JdbcClient jdbc;
     private final ConexionSunat sunat;
@@ -36,6 +56,11 @@ public class Comprobantes {
         this.clock = clock;
     }
 
+    /** Para mostrar o esconder la facturación en la app. */
+    public Ambiente ambiente() {
+        return sunat.ambiente();
+    }
+
     // ------------------------------------------------------------------ para los pedidos
 
     /** @return null si la facturación está apagada */
@@ -44,37 +69,66 @@ public class Comprobantes {
         if (ambiente == Ambiente.APAGADO) {
             return null;
         }
-        return new DelPedido(ambiente, jdbc.sql("""
-                SELECT id, tipo, serie, numero, emitido_en, total, estado, mensaje FROM comprobante
-                WHERE pedido_id = :pedido AND ambiente = :ambiente ORDER BY id DESC LIMIT 1""")
+        Comprobante comprobante = jdbc.sql("SELECT " + COLUMNAS + " FROM comprobante WHERE pedido_id = :pedido"
+                + " AND ambiente = :ambiente AND tipo <> 'NOTA_CREDITO' ORDER BY id DESC LIMIT 1")
                 .param("pedido", pedidoId).param("ambiente", ambiente.name())
-                .query(Comprobantes::resumen).optional().orElse(null));
+                .query(Comprobantes::resumen).optional().orElse(null);
+        Comprobante nota = comprobante == null ? null
+                : jdbc.sql("SELECT " + COLUMNAS + " FROM comprobante WHERE modifica_id = :id ORDER BY id DESC LIMIT 1")
+                .param("id", comprobante.id()).query(Comprobantes::resumen).optional().orElse(null);
+        return new DelPedido(ambiente, comprobante, nota);
     }
 
     /**
-     * Para cambiar o facturar un pedido: no debe tener ya una factura o boleta. Además lo bloquea hasta que termine la
-     * transacción, para que no se facture y se corrija a la vez. Hay que llamarlo antes de leer el pedido.
+     * Para cambiar o facturar un pedido: no debe tener una factura o boleta válida (sí una rechazada o anulada).
+     * Además lo bloquea hasta que termine la transacción, para que no se facture, se anule y se corrija a la vez. Hay
+     * que llamarlo antes de leer el pedido.
      */
     public void exigirSinFacturar(Long pedidoId) {
-        jdbc.sql("SELECT id FROM pedido WHERE id = :pedido FOR UPDATE").param("pedido", pedidoId)
-                .query(Long.class).optional();
+        bloquearPedido(pedidoId);
         // Uno real cuenta siempre, aunque la facturación esté apagada
         jdbc.sql("""
-                SELECT id, tipo, serie, numero, emitido_en, total, estado, mensaje FROM comprobante
-                WHERE pedido_id = :pedido AND estado <> 'RECHAZADO' AND ambiente IN ('PRODUCCION', :ambiente) LIMIT 1""")
+                SELECT c.tipo, %s AS codigo, (SELECT %s FROM comprobante n
+                                              WHERE n.modifica_id = c.id AND n.estado = 'POR_ENVIAR') AS anulandose
+                FROM comprobante c
+                WHERE c.pedido_id = :pedido AND c.tipo <> 'NOTA_CREDITO' AND c.estado <> 'RECHAZADO'
+                  AND c.anulado_por IS NULL AND c.ambiente IN ('PRODUCCION', :ambiente)
+                LIMIT 1""".formatted(CODIGO.formatted("c"), CODIGO.formatted("n")))
                 .param("pedido", pedidoId).param("ambiente", sunat.ambiente().name())
-                .query(Comprobantes::resumen).optional()
-                .ifPresent(c -> {
-                    throw new ConflictoException("La nota ya tiene la %s %s: no se puede cambiar ni volver a facturar"
-                            .formatted(c.tipo().name().toLowerCase(), c.numero()));
+                .query((rs, fila) -> {
+                    String comprobante = nombre(TipoComprobante.valueOf(rs.getString("tipo"))) + " "
+                            + rs.getString("codigo");
+                    String nota = rs.getString("anulandose");
+                    return nota == null
+                            ? "La nota ya tiene la %s: anúlala para poder corregirla o facturarla de nuevo"
+                                    .formatted(comprobante)
+                            : ("La %s se está anulando con la nota de crédito %s: cuando SUNAT la acepte, la nota de "
+                                    + "pedido se podrá corregir y facturar de nuevo").formatted(comprobante, nota);
+                })
+                .optional()
+                .ifPresent(mensaje -> {
+                    throw new ConflictoException(mensaje);
                 });
+    }
+
+    private void bloquearPedido(Long pedidoId) {
+        jdbc.sql("SELECT id FROM pedido WHERE id = :pedido FOR UPDATE").param("pedido", pedidoId)
+                .query(Long.class).optional();
+    }
+
+    private static String nombre(TipoComprobante tipo) {
+        return switch (tipo) {
+            case FACTURA -> "factura";
+            case BOLETA -> "boleta";
+            case NOTA_CREDITO -> "nota de crédito";
+        };
     }
 
     private static Comprobante resumen(ResultSet rs, int fila) throws SQLException {
         return new Comprobante(rs.getLong("id"), TipoComprobante.valueOf(rs.getString("tipo")),
                 DatosComprobante.codigo(rs.getString("serie"), rs.getInt("numero")),
                 rs.getObject("emitido_en", OffsetDateTime.class).toInstant(), rs.getBigDecimal("total"),
-                EstadoComprobante.valueOf(rs.getString("estado")), rs.getString("mensaje"));
+                EstadoComprobante.valueOf(rs.getString("estado")), rs.getString("mensaje"), rs.getString("motivo"));
     }
 
     // ------------------------------------------------------------------ emitir
@@ -87,14 +141,62 @@ public class Comprobantes {
                 .query(Integer.class).single();
     }
 
+    /**
+     * Revisa que se pueda anular esa factura o boleta y bloquea su pedido, como {@link #exigirSinFacturar}.
+     *
+     * @return el pedido
+     */
+    Long exigirAnulable(Long id) {
+        Long pedido = jdbc.sql("SELECT pedido_id FROM comprobante WHERE id = :id").param("id", id).query(Long.class)
+                .optional().orElseThrow(() -> noExiste(id));
+        bloquearPedido(pedido);
+        String error = jdbc.sql("""
+                SELECT c.tipo, c.estado, c.ambiente,
+                       (SELECT %s FROM comprobante a WHERE a.id = c.anulado_por) AS anulada_con,
+                       (SELECT %s FROM comprobante n WHERE n.modifica_id = c.id AND n.estado = 'POR_ENVIAR') AS anulandose
+                FROM comprobante c WHERE c.id = :id""".formatted(CODIGO.formatted("a"), CODIGO.formatted("n")))
+                .param("id", id)
+                .query((rs, fila) -> {
+                    TipoComprobante tipo = TipoComprobante.valueOf(rs.getString("tipo"));
+                    if (tipo == TipoComprobante.NOTA_CREDITO) {
+                        return "Una nota de crédito no se anula";
+                    }
+                    if (!rs.getString("ambiente").equals(sunat.ambiente().name())) {
+                        return "Este comprobante es de otro ambiente de facturación";
+                    }
+                    if (rs.getString("anulada_con") != null) {
+                        return "Ya está anulada con la nota de crédito " + rs.getString("anulada_con");
+                    }
+                    if (rs.getString("anulandose") != null) {
+                        return "Ya se está anulando con la nota de crédito " + rs.getString("anulandose")
+                                + ": espera a que SUNAT la acepte";
+                    }
+                    return switch (EstadoComprobante.valueOf(rs.getString("estado"))) {
+                        case ACEPTADO -> "";
+                        case POR_ENVIAR -> "SUNAT todavía no la acepta: envíala y después anúlala";
+                        case RECHAZADO -> "SUNAT la rechazó: no tiene validez y no hace falta anularla";
+                    };
+                })
+                .single();
+        if (!error.isEmpty()) {
+            throw new ConflictoException(error);
+        }
+        return pedido;
+    }
+
     Long guardar(Long pedidoId, DatosComprobante d, Instant emitidoEn, String hash, byte[] xml) {
+        return guardar(pedidoId, d, emitidoEn, hash, xml, null);
+    }
+
+    /** @param modifica la factura o boleta que anula, si es una nota de crédito */
+    Long guardar(Long pedidoId, DatosComprobante d, Instant emitidoEn, String hash, byte[] xml, Long modifica) {
         Long id = jdbc.sql("""
                 INSERT INTO comprobante (pedido_id, ambiente, tipo, serie, numero, emitido_en, vence, emisor_ruc,
                     emisor_razon_social, emisor_nombre, emisor_direccion, cliente_documento, cliente_nombre,
-                    cliente_direccion, gravada, igv, total, hash, xml)
+                    cliente_direccion, gravada, igv, total, hash, xml, modifica_id, motivo)
                 VALUES (:pedido, :ambiente, :tipo, :serie, :numero, :emitidoEn, :vence, :emisorRuc, :emisorRazonSocial,
                     :emisorNombre, :emisorDireccion, :clienteDocumento, :clienteNombre, :clienteDireccion, :gravada, :igv,
-                    :total, :hash, :xml)
+                    :total, :hash, :xml, :modifica, :motivo)
                 RETURNING id""")
                 .param("pedido", pedidoId).param("ambiente", sunat.ambiente().name()).param("tipo", d.tipo().name())
                 .param("serie", d.serie()).param("numero", d.numero())
@@ -103,7 +205,8 @@ public class Comprobantes {
                 .param("emisorNombre", d.emisor().nombreComercial()).param("emisorDireccion", d.emisor().direccion())
                 .param("clienteDocumento", d.receptor().documento()).param("clienteNombre", d.receptor().nombre())
                 .param("clienteDireccion", d.receptor().direccion()).param("gravada", d.gravada()).param("igv", d.igv())
-                .param("total", d.total()).param("hash", hash).param("xml", xml)
+                .param("total", d.total()).param("hash", hash).param("xml", xml).param("modifica", modifica)
+                .param("motivo", d.referencia() == null ? null : d.referencia().motivo())
                 .query(Long.class).single();
         int orden = 1;
         for (Linea l : d.lineas()) {
@@ -154,12 +257,16 @@ public class Comprobantes {
 
     /**
      * Sin constancia solo vale si nadie más lo está enviando: al publicar una versión, el servidor anterior y el nuevo
-     * pueden coincidir un momento.
+     * pueden coincidir un momento. Si es una nota de crédito aceptada, en el mismo paso deja anulada su factura.
      */
     private void cerrar(Long id, int intento, EstadoComprobante estado, String mensaje, byte[] constancia) {
         jdbc.sql("""
-                UPDATE comprobante SET estado = :estado, mensaje = :mensaje, constancia = :constancia
-                WHERE id = :id AND estado = 'POR_ENVIAR' AND (:conConstancia OR intentos = :intento)""")
+                WITH cerrado AS (
+                    UPDATE comprobante SET estado = :estado, mensaje = :mensaje, constancia = :constancia
+                    WHERE id = :id AND estado = 'POR_ENVIAR' AND (:conConstancia OR intentos = :intento)
+                    RETURNING id, modifica_id, estado)
+                UPDATE comprobante c SET anulado_por = cerrado.id FROM cerrado
+                WHERE c.id = cerrado.modifica_id AND cerrado.estado = 'ACEPTADO'""")
                 .param("estado", estado.name()).param("mensaje", mensaje).param("constancia", constancia)
                 .param("id", id).param("conConstancia", constancia != null).param("intento", intento).update();
     }
@@ -173,13 +280,16 @@ public class Comprobantes {
     // ------------------------------------------------------------------ ver
 
     Comprobante resumen(Long id) {
-        return jdbc.sql("""
-                SELECT id, tipo, serie, numero, emitido_en, total, estado, mensaje FROM comprobante WHERE id = :id""")
+        return jdbc.sql("SELECT " + COLUMNAS + " FROM comprobante WHERE id = :id")
                 .param("id", id).query(Comprobantes::resumen).optional().orElseThrow(() -> noExiste(id));
     }
 
-    /** @param nota número de la nota de pedido */
-    record Guardado(DatosComprobante datos, String hash, Ambiente ambiente, EstadoComprobante estado, String nota) {
+    /**
+     * @param nota       número de la nota de pedido
+     * @param constancia la respuesta de SUNAT (CDR); null si todavía no responde
+     */
+    record Guardado(DatosComprobante datos, String hash, Ambiente ambiente, EstadoComprobante estado, String nota,
+            byte[] xml, byte[] constancia) {
     }
 
     Guardado obtener(Long id) {
@@ -192,11 +302,18 @@ public class Comprobantes {
                         rs.getBigDecimal("total")))
                 .list();
         return jdbc.sql("""
-                SELECT c.*, p.numero AS nota FROM comprobante c JOIN pedido p ON p.id = c.pedido_id WHERE c.id = :id""")
+                SELECT c.*, p.numero AS nota, m.tipo AS m_tipo, m.serie AS m_serie, m.numero AS m_numero,
+                       m.emitido_en AS m_emitido
+                FROM comprobante c JOIN pedido p ON p.id = c.pedido_id LEFT JOIN comprobante m ON m.id = c.modifica_id
+                WHERE c.id = :id""")
                 .param("id", id)
                 .query((rs, fila) -> {
-                    LocalDateTime emitido = LocalDateTime.ofInstant(
-                            rs.getObject("emitido_en", OffsetDateTime.class).toInstant(), clock.getZone());
+                    LocalDateTime emitido = local(rs.getObject("emitido_en", OffsetDateTime.class));
+                    Referencia referencia = rs.getString("m_tipo") == null ? null
+                            : new Referencia(TipoComprobante.valueOf(rs.getString("m_tipo")),
+                                    DatosComprobante.codigo(rs.getString("m_serie"), rs.getInt("m_numero")),
+                                    local(rs.getObject("m_emitido", OffsetDateTime.class)).toLocalDate(),
+                                    rs.getString("motivo"));
                     return new Guardado(new DatosComprobante(TipoComprobante.valueOf(rs.getString("tipo")),
                             rs.getString("serie"), rs.getInt("numero"), emitido.toLocalDate(), emitido.toLocalTime(),
                             rs.getObject("vence", LocalDate.class),
@@ -204,11 +321,115 @@ public class Comprobantes {
                                     rs.getString("emisor_nombre"), rs.getString("emisor_direccion")),
                             new Receptor(rs.getString("cliente_documento"), rs.getString("cliente_nombre"),
                                     rs.getString("cliente_direccion")),
-                            lineas, rs.getBigDecimal("gravada"), rs.getBigDecimal("igv"), rs.getBigDecimal("total")),
+                            lineas, rs.getBigDecimal("gravada"), rs.getBigDecimal("igv"), rs.getBigDecimal("total"),
+                            referencia),
                             rs.getString("hash"), Ambiente.valueOf(rs.getString("ambiente")),
-                            EstadoComprobante.valueOf(rs.getString("estado")), rs.getString("nota"));
+                            EstadoComprobante.valueOf(rs.getString("estado")), rs.getString("nota"),
+                            rs.getBytes("xml"), rs.getBytes("constancia"));
                 })
                 .optional().orElseThrow(() -> noExiste(id));
+    }
+
+    private LocalDateTime local(OffsetDateTime momento) {
+        return LocalDateTime.ofInstant(momento.toInstant(), clock.getZone());
+    }
+
+    // ------------------------------------------------------------------ pantalla Facturas
+
+    /**
+     * Los comprobantes del ambiente actual emitidos entre esas fechas, del más reciente al más antiguo, y cuánto
+     * suman: las notas de crédito restan y los rechazados no cuentan.
+     *
+     * @param buscar cliente (como figura en el comprobante o en la app), RUC o DNI, o número
+     */
+    Listado listar(LocalDate desde, LocalDate hasta, String buscar, int pagina, int tamano) {
+        Map<String, Object> params = new HashMap<>();
+        String where = filtro(desde, hasta, buscar, params);
+        record Suma(BigDecimal total, BigDecimal igv, long cantidad) {
+        }
+        Suma suma = jdbc.sql("""
+                SELECT coalesce(sum(CASE WHEN c.estado = 'RECHAZADO' THEN 0
+                                         WHEN c.tipo = 'NOTA_CREDITO' THEN -c.total ELSE c.total END), 0) AS total,
+                       coalesce(sum(CASE WHEN c.estado = 'RECHAZADO' THEN 0
+                                         WHEN c.tipo = 'NOTA_CREDITO' THEN -c.igv ELSE c.igv END), 0) AS igv,
+                       count(*) AS cantidad
+                """ + TABLAS + where)
+                .params(params)
+                .query((rs, fila) -> new Suma(rs.getBigDecimal("total"), rs.getBigDecimal("igv"), rs.getLong("cantidad")))
+                .single();
+
+        int tamanoPagina = Math.clamp(tamano, 1, TAMANO_MAXIMO_PAGINA);
+        int numeroPagina = Math.max(pagina, 0);
+        params.put("limite", tamanoPagina);
+        params.put("salto", (long) numeroPagina * tamanoPagina);
+        List<EnLista> contenido = jdbc.sql(FILA + TABLAS + where
+                + "\nORDER BY c.emitido_en DESC, c.id DESC LIMIT :limite OFFSET :salto")
+                .params(params).query(Comprobantes::enLista).list();
+        return new Listado(sunat.ambiente(), suma.total(), suma.igv(), new Pagina<>(contenido, numeroPagina,
+                tamanoPagina, suma.cantidad(), (int) ((suma.cantidad() + tamanoPagina - 1) / tamanoPagina)));
+    }
+
+    /** Todos los del periodo, del más antiguo al más reciente: para descargarlos. */
+    List<EnLista> todos(LocalDate desde, LocalDate hasta) {
+        Map<String, Object> params = new HashMap<>();
+        return jdbc.sql(FILA + TABLAS + filtro(desde, hasta, null, params) + "\nORDER BY c.emitido_en, c.id")
+                .params(params).query(Comprobantes::enLista).list();
+    }
+
+    private static final String FILA = """
+            SELECT c.id, c.pedido_id, c.tipo, c.serie, c.numero, c.emitido_en, c.cliente_documento, c.cliente_nombre,
+                   c.gravada, c.igv, c.total, c.estado, c.motivo, p.numero AS nota,
+                   (SELECT %s FROM comprobante a WHERE a.id = c.anulado_por) AS anulado_con,
+                   (SELECT %s FROM comprobante m WHERE m.id = c.modifica_id) AS modifica
+            """.formatted(CODIGO.formatted("a"), CODIGO.formatted("m"));
+
+    private static final String TABLAS = """
+            FROM comprobante c
+            JOIN pedido p ON p.id = c.pedido_id
+            JOIN cliente cl ON cl.id = p.cliente_id
+            """;
+
+    private String filtro(LocalDate desde, LocalDate hasta, String buscar, Map<String, Object> params) {
+        StringBuilder where = new StringBuilder("WHERE c.ambiente = :ambiente");
+        params.put("ambiente", sunat.ambiente().name());
+        if (desde != null) {
+            where.append(" AND c.emitido_en >= :inicio");
+            params.put("inicio", inicioDelDia(desde));
+        }
+        if (hasta != null) {
+            where.append(" AND c.emitido_en < :fin");
+            params.put("fin", inicioDelDia(hasta.plusDays(1)));
+        }
+        Matcher numero = NUMERO_BUSCADO.matcher(buscar == null ? "" : buscar.strip().toUpperCase());
+        if (numero.matches()) {
+            where.append(" AND c.serie = :serie AND c.numero = :numero");
+            params.put("serie", numero.group(1));
+            params.put("numero", Integer.parseInt(numero.group(2)));
+            return where.toString();
+        }
+        List<String> tokens = TextoBusqueda.tokens(buscar);
+        for (int i = 0; i < tokens.size(); i++) {
+            where.append((" AND (cl.texto_busqueda LIKE :p%1$d"
+                    + " OR translate(lower(c.cliente_nombre), 'áéíóúüñ', 'aeiouun') LIKE :t%1$d"
+                    + " OR c.cliente_documento LIKE :t%1$d OR lower(%2$s) LIKE :t%1$d)")
+                    .formatted(i, CODIGO.formatted("c")));
+            params.put("p" + i, "% " + tokens.get(i) + "%"); // inicio de una palabra
+            params.put("t" + i, "%" + tokens.get(i) + "%");
+        }
+        return where.toString();
+    }
+
+    private OffsetDateTime inicioDelDia(LocalDate dia) {
+        return dia.atStartOfDay(clock.getZone()).toOffsetDateTime();
+    }
+
+    private static EnLista enLista(ResultSet rs, int fila) throws SQLException {
+        return new EnLista(rs.getLong("id"), rs.getLong("pedido_id"), TipoComprobante.valueOf(rs.getString("tipo")),
+                DatosComprobante.codigo(rs.getString("serie"), rs.getInt("numero")),
+                rs.getObject("emitido_en", OffsetDateTime.class).toInstant(), rs.getString("cliente_documento"),
+                rs.getString("cliente_nombre"), rs.getBigDecimal("gravada"), rs.getBigDecimal("igv"),
+                rs.getBigDecimal("total"), EstadoComprobante.valueOf(rs.getString("estado")),
+                rs.getString("anulado_con"), rs.getString("modifica"), rs.getString("motivo"), rs.getString("nota"));
     }
 
     private static RecursoNoEncontradoException noExiste(Long id) {

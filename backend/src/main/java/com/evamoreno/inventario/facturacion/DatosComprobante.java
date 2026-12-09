@@ -6,13 +6,20 @@ import java.time.LocalTime;
 import java.util.List;
 
 /**
- * Todo lo que lleva una factura o boleta, tal como se envía a SUNAT y se imprime.
+ * Todo lo que lleva una factura, boleta o nota de crédito, tal como se envía a SUNAT y se imprime.
  *
- * @param vence null = al contado; si no, al crédito en una sola cuota
+ * @param vence      null = al contado; si no, al crédito en una sola cuota
+ * @param referencia solo en una nota de crédito: la factura o boleta que anula
  */
 record DatosComprobante(TipoComprobante tipo, String serie, int numero, LocalDate fecha, LocalTime hora,
         LocalDate vence, Emisor emisor, Receptor receptor, List<Linea> lineas, BigDecimal gravada, BigDecimal igv,
-        BigDecimal total) {
+        BigDecimal total, Referencia referencia) {
+
+    /** Una factura o boleta, que no modifica a otra. */
+    DatosComprobante(TipoComprobante tipo, String serie, int numero, LocalDate fecha, LocalTime hora, LocalDate vence,
+            Emisor emisor, Receptor receptor, List<Linea> lineas, BigDecimal gravada, BigDecimal igv, BigDecimal total) {
+        this(tipo, serie, numero, fecha, hora, vence, emisor, receptor, lineas, gravada, igv, total, null);
+    }
 
     record Emisor(String ruc, String razonSocial, String nombreComercial, String direccion) {
     }
@@ -34,6 +41,18 @@ record DatosComprobante(TipoComprobante tipo, String serie, int numero, LocalDat
         BigDecimal igv() {
             return total.subtract(valor);
         }
+    }
+
+    /**
+     * La factura o boleta que anula una nota de crédito.
+     *
+     * @param codigo "F002-000012"
+     * @param motivo lo que escribió el usuario
+     */
+    record Referencia(TipoComprobante tipo, String codigo, LocalDate fecha, String motivo) {
+
+        /** Catálogo 09 de SUNAT: la nota de crédito anula toda la operación. */
+        static final String ANULACION = "01";
     }
 
     /** "F002-000012", igual en el XML, en el PDF y en la app. */

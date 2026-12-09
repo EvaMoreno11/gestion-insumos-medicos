@@ -54,7 +54,8 @@ class ConfiguracionFacturacion {
         return jdbc.sql("SELECT * FROM facturacion" + modo)
                 .query((rs, fila) -> new Configuracion(sunat.ambiente(), rs.getString("ruc"),
                         rs.getString("razon_social"), rs.getString("descripcion"), rs.getString("correo"),
-                        rs.getString("serie_factura"), rs.getString("serie_boleta"), cuentas))
+                        rs.getString("serie_factura"), rs.getString("serie_boleta"), rs.getString("serie_nota_factura"),
+                        rs.getString("serie_nota_boleta"), cuentas))
                 .single();
     }
 
@@ -62,12 +63,21 @@ class ConfiguracionFacturacion {
         if (!DocumentoIdentidad.esRuc(r.ruc().strip())) {
             throw new SolicitudInvalidaException("El RUC no es válido: revisa los números");
         }
+        Configuracion actual = bloquear();
+        String notaFactura = r.serieNotaFactura() != null ? r.serieNotaFactura() : actual.serieNotaFactura();
+        String notaBoleta = r.serieNotaBoleta() != null ? r.serieNotaBoleta() : actual.serieNotaBoleta();
+        if (notaFactura.equals(r.serieFactura()) || notaBoleta.equals(r.serieBoleta())) {
+            throw new SolicitudInvalidaException(
+                    "Las notas de crédito necesitan su propia serie, distinta de la de las facturas y boletas");
+        }
         jdbc.sql("""
                 UPDATE facturacion SET ruc = :ruc, razon_social = :razonSocial, descripcion = :descripcion,
-                    correo = :correo, serie_factura = :serieFactura, serie_boleta = :serieBoleta""")
+                    correo = :correo, serie_factura = :serieFactura, serie_boleta = :serieBoleta,
+                    serie_nota_factura = :notaFactura, serie_nota_boleta = :notaBoleta""")
                 .param("ruc", r.ruc().strip()).param("razonSocial", TextoBusqueda.limpiar(r.razonSocial()))
                 .param("descripcion", limpiar(r.descripcion())).param("correo", limpiar(r.correo()))
-                .param("serieFactura", r.serieFactura()).param("serieBoleta", r.serieBoleta()).update();
+                .param("serieFactura", r.serieFactura()).param("serieBoleta", r.serieBoleta())
+                .param("notaFactura", notaFactura).param("notaBoleta", notaBoleta).update();
         return obtener();
     }
 

@@ -4,7 +4,9 @@ package com.evamoreno.inventario.facturacion;
 public enum TipoComprobante {
 
     FACTURA("01", "FACTURA ELECTRÓNICA"),
-    BOLETA("03", "BOLETA DE VENTA ELECTRÓNICA");
+    BOLETA("03", "BOLETA DE VENTA ELECTRÓNICA"),
+    /** Anula una factura o boleta. */
+    NOTA_CREDITO("07", "NOTA DE CRÉDITO ELECTRÓNICA");
 
     private final String codigo;
     private final String titulo;

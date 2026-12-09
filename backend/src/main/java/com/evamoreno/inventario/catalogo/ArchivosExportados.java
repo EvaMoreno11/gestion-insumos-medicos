@@ -23,6 +23,7 @@ import com.evamoreno.inventario.catalogo.Exportaciones.Inventario;
 import com.evamoreno.inventario.catalogo.Exportaciones.Item;
 import com.evamoreno.inventario.common.EstiloPdf;
 import com.evamoreno.inventario.common.EstiloPdf.Dato;
+import com.evamoreno.inventario.common.HojaExcel;
 
 /** Dibuja el inventario completo (Excel) y el catálogo para clientes (Excel y PDF). */
 final class ArchivosExportados {

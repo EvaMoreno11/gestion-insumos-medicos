@@ -50,6 +50,11 @@ class FacturacionApagadaTest extends IntegracionTest {
         postJson("/api/facturacion/pedidos/" + pedido, """
                 {"tipo": "BOLETA", "total": 118}""").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail", containsString("apagada")));
+        postJson("/api/facturacion/comprobantes/1/anular", "{\"motivo\": \"x\"}").andExpect(status().isConflict());
+        mockMvc.perform(get("/api/facturacion/comprobantes")).andExpect(status().isConflict());
+        mockMvc.perform(get("/api/facturacion/comprobantes/descarga").param("desde", "2026-06-01")
+                .param("hasta", "2026-06-30")).andExpect(status().isConflict());
+        mockMvc.perform(get("/api/auth/estado")).andExpect(jsonPath("$.facturacion").value("APAGADO"));
     }
 
     @Test

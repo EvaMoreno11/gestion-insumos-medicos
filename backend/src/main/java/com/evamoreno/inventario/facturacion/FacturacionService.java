@@ -1,5 +1,7 @@
 package com.evamoreno.inventario.facturacion;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -10,6 +12,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -23,9 +27,13 @@ import com.evamoreno.inventario.common.TextoBusqueda;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Emisor;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Linea;
 import com.evamoreno.inventario.facturacion.DatosComprobante.Receptor;
+import com.evamoreno.inventario.facturacion.DatosComprobante.Referencia;
+import com.evamoreno.inventario.facturacion.FacturacionDto.AnularRequest;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Comprobante;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Configuracion;
 import com.evamoreno.inventario.facturacion.FacturacionDto.EmitirRequest;
+import com.evamoreno.inventario.facturacion.FacturacionDto.EnLista;
+import com.evamoreno.inventario.facturacion.FacturacionDto.Listado;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Propuesta;
 import com.evamoreno.inventario.negocio.LogoService;
 import com.evamoreno.inventario.negocio.NegocioDto;
@@ -35,7 +43,8 @@ import com.evamoreno.inventario.pedido.VentaFacturable;
 
 /**
  * Emite la factura o boleta de un pedido despachado: siempre completo, una por nota. Primero la guarda firmada y con su
- * número, y recién después la envía a SUNAT, fuera de la transacción: si SUNAT está caído, no se pierde nada.
+ * número, y recién después la envía a SUNAT, fuera de la transacción: si SUNAT está caído, no se pierde nada. Lo mismo
+ * con la nota de crédito que la anula.
  */
 @Service
 class FacturacionService {
@@ -106,6 +115,9 @@ class FacturacionService {
     }
 
     private Long guardar(Long pedidoId, EmitirRequest r, FirmaDigital firma) {
+        if (r.tipo() == TipoComprobante.NOTA_CREDITO) {
+            throw new SolicitudInvalidaException("Elige factura o boleta");
+        }
         comprobantes.exigirSinFacturar(pedidoId);
         VentaFacturable venta = pedidos.ventaFacturable(pedidoId);
         Configuracion conf = configuracion.bloquear();
@@ -173,6 +185,95 @@ class FacturacionService {
         }
     }
 
+    // ------------------------------------------------------------------ anular
+
+    /**
+     * Anula una factura o boleta aceptada con una nota de crédito por el total, con las mismas líneas. Cuando SUNAT la
+     * acepta, la nota de pedido se puede corregir y facturar de nuevo.
+     *
+     * @return la nota de crédito
+     */
+    Comprobante anular(Long id, AnularRequest r) {
+        exigirEncendida();
+        String motivo = ConfiguracionFacturacion.limpiar(r.motivo());
+        if (motivo == null) {
+            throw new SolicitudInvalidaException("Escribe el motivo");
+        }
+        FirmaDigital firma = sunat.firma();
+        Long nota = transaccion.execute(t -> guardarNota(id, motivo, firma));
+        return enviar(nota);
+    }
+
+    private Long guardarNota(Long id, String motivo, FirmaDigital firma) {
+        Long pedido = comprobantes.exigirAnulable(id);
+        DatosComprobante anulado = comprobantes.obtener(id).datos();
+        Configuracion conf = configuracion.bloquear();
+        String serie = anulado.tipo() == TipoComprobante.FACTURA ? conf.serieNotaFactura() : conf.serieNotaBoleta();
+        Instant ahora = clock.instant();
+        LocalDateTime fecha = LocalDateTime.ofInstant(ahora, clock.getZone());
+        // Lo mismo que la factura, con su mismo emisor y cliente
+        DatosComprobante datos = new DatosComprobante(TipoComprobante.NOTA_CREDITO, serie,
+                comprobantes.siguienteNumero(serie), fecha.toLocalDate(), fecha.toLocalTime(), null, anulado.emisor(),
+                anulado.receptor(), anulado.lineas(), anulado.gravada(), anulado.igv(), anulado.total(),
+                new Referencia(anulado.tipo(), anulado.codigo(), anulado.fecha(), motivo));
+        Document xml = ComprobanteXml.generar(datos);
+        String hash = firma.firmar(xml);
+        return comprobantes.guardar(pedido, datos, ahora, hash, Xml.escribir(xml), id);
+    }
+
+    // ------------------------------------------------------------------ pantalla Facturas
+
+    Listado listar(LocalDate desde, LocalDate hasta, String buscar, int pagina, int tamano) {
+        exigirEncendida();
+        exigirFechas(desde, hasta);
+        return comprobantes.listar(desde, hasta, buscar, pagina, tamano);
+    }
+
+    /**
+     * Un .zip con el registro de ventas en Excel y, de cada comprobante, su XML, la constancia de SUNAT y el PDF (el
+     * rechazado no tiene PDF porque no vale). Los arma uno por uno, para no ocupar mucha memoria.
+     */
+    void descargar(LocalDate desde, LocalDate hasta, OutputStream salida) throws IOException {
+        List<EnLista> todos = comprobantes.todos(desde, hasta);
+        Impresion impresion = impresion();
+        try (ZipOutputStream zip = new ZipOutputStream(salida)) {
+            archivo(zip, "Registro de ventas.xlsx", RegistroDeVentas.excel(todos, desde, hasta, sunat.ambiente(),
+                    clock.getZone()));
+            for (EnLista c : todos) {
+                Comprobantes.Guardado g = comprobantes.obtener(c.id());
+                String nombre = g.datos().nombreArchivo();
+                archivo(zip, "XML/" + nombre + ".xml", g.xml());
+                if (g.constancia() != null) {
+                    archivo(zip, "Constancias/R-" + nombre + ".xml", g.constancia());
+                }
+                if (g.estado() != EstadoComprobante.RECHAZADO) {
+                    archivo(zip, "PDF/" + nombre + ".pdf", impresion.pdf(g));
+                }
+            }
+        }
+    }
+
+    /** Revisa lo que se pide antes de empezar a mandar el archivo: después ya no se puede responder con un error. */
+    void exigirDescarga(LocalDate desde, LocalDate hasta) {
+        exigirEncendida();
+        if (desde == null || hasta == null) {
+            throw new SolicitudInvalidaException("Elige las fechas");
+        }
+        exigirFechas(desde, hasta);
+    }
+
+    private static void exigirFechas(LocalDate desde, LocalDate hasta) {
+        if (desde != null && hasta != null && desde.isAfter(hasta)) {
+            throw new SolicitudInvalidaException("La fecha «desde» es posterior a la fecha «hasta»");
+        }
+    }
+
+    private static void archivo(ZipOutputStream zip, String nombre, byte[] contenido) throws IOException {
+        zip.putNextEntry(new ZipEntry(nombre));
+        zip.write(contenido);
+        zip.closeEntry();
+    }
+
     // ------------------------------------------------------------------ líneas
 
     /** Las líneas de la nota; el valor sin IGV se calcula después, con todas juntas. */
@@ -212,12 +313,23 @@ class FacturacionService {
         if (c.estado() == EstadoComprobante.RECHAZADO) {
             throw new ConflictoException("SUNAT rechazó este comprobante: no tiene validez");
         }
+        return new Pdf(c.datos().nombreArchivo() + ".pdf", impresion().pdf(c));
+    }
+
+    /** Lo que se repite en todos los PDF: se lee una vez, aunque se impriman muchos. */
+    private record Impresion(Configuracion conf, String telefono, byte[] logo, List<FacturaPdf.CuentaImpresa> cuentas) {
+
+        byte[] pdf(Comprobantes.Guardado c) {
+            return FacturaPdf.generar(c, conf, telefono, logo, cuentas);
+        }
+    }
+
+    private Impresion impresion() {
         Configuracion conf = configuracion.obtener();
         List<FacturaPdf.CuentaImpresa> cuentas = conf.cuentas().stream()
                 .map(cuenta -> new FacturaPdf.CuentaImpresa(cuenta, cuenta.conLogo() ? configuracion.logo(cuenta.id()) : null))
                 .toList();
-        return new Pdf(c.datos().nombreArchivo() + ".pdf", FacturaPdf.generar(c, conf, negocio.obtener().telefono(),
-                logo.obtener(), cuentas));
+        return new Impresion(conf, negocio.obtener().telefono(), logo.obtener(), cuentas);
     }
 
     private void exigirEncendida() {
