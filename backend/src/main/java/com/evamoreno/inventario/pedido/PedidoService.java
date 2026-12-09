@@ -36,6 +36,7 @@ import com.evamoreno.inventario.common.SolicitudInvalidaException;
 import com.evamoreno.inventario.common.TextoBusqueda;
 import com.evamoreno.inventario.compra.RecordatorioCompra;
 import com.evamoreno.inventario.compra.RecordatoriosDeCompra;
+import com.evamoreno.inventario.facturacion.Comprobantes;
 import com.evamoreno.inventario.negocio.LogoService;
 import com.evamoreno.inventario.negocio.NegocioDto;
 import com.evamoreno.inventario.negocio.NegocioService;
@@ -108,12 +109,14 @@ public class PedidoService {
     private final CostosDePedidos costos;
     private final PreciosEspeciales preciosEspeciales;
     private final RecordatoriosDeCompra recordatoriosDeCompra;
+    private final Comprobantes comprobantes;
     private final Clock clock;
 
     public PedidoService(PedidoRepository pedidos, ClienteRepository clientes, ProductoRepository productos,
             StockService stock, MovimientoService movimientoService, MovimientoRepository movimientos,
             CategoriaPrecioService categoriasPrecio, NegocioService negocio, LogoService logo, CostosDePedidos costos,
-            PreciosEspeciales preciosEspeciales, RecordatoriosDeCompra recordatoriosDeCompra, Clock clock) {
+            PreciosEspeciales preciosEspeciales, RecordatoriosDeCompra recordatoriosDeCompra,
+            Comprobantes comprobantes, Clock clock) {
         this.pedidos = pedidos;
         this.clientes = clientes;
         this.productos = productos;
@@ -126,6 +129,7 @@ public class PedidoService {
         this.costos = costos;
         this.preciosEspeciales = preciosEspeciales;
         this.recordatoriosDeCompra = recordatoriosDeCompra;
+        this.comprobantes = comprobantes;
         this.clock = clock;
     }
 
@@ -567,9 +571,10 @@ public class PedidoService {
      * Corrige un pedido despachado: cantidades (0 = quitar), precios, nuevos ítems y de qué lotes salió cada
      * ítem, con un motivo opcional. Lo que se devuelve vuelve al lote del que salió; lo que se agrega sale por
      * FEFO, salvo que se indique el reparto por lotes. Todo en una transacción: si algo falla (por ejemplo, no
-     * hay stock para agregar), no cambia nada.
+     * hay stock para agregar), no cambia nada. Si ya tiene factura o boleta, no se puede corregir.
      */
     public Detalle corregir(Long id, CorreccionRequest r) {
+        comprobantes.exigirSinFacturar(id);
         Pedido pedido = buscar(id);
         pedido.exigirDespachado();
         pedidos.flush();
@@ -672,6 +677,7 @@ public class PedidoService {
         if (!saldo.esSaldo()) {
             throw new ConflictoException("Este pedido no es un saldo: no tiene una nota a la que unirse");
         }
+        comprobantes.exigirSinFacturar(saldo.getOrigenId());
         Pedido original = buscar(saldo.getOrigenId());
         if (original.getEstado() != EstadoPedido.DESPACHADO) {
             throw new ConflictoException("El pedido original no está despachado");
@@ -941,27 +947,8 @@ public class PedidoService {
         if (pedido.getEstado() == EstadoPedido.ANULADO) {
             throw new ConflictoException("El pedido está anulado: no tiene nota");
         }
-        Map<Long, List<LoteNeto>> entregado = entregadoPorItem(pedido);
-        List<NotaPedido.Fila> filas = new ArrayList<>();
-        int numero = 0;
-        for (PedidoItem item : pedido.getItems()) {
-            if (item.getCantidad() == 0) {
-                continue; // se quitó en una corrección
-            }
-            numero++;
-            List<LoteNeto> lotes = entregado.getOrDefault(item.getId(), List.of());
-            if (lotes.isEmpty()) {
-                filas.add(fila(numero, item, null, null, item.getCantidad()));
-                continue;
-            }
-            boolean primera = true;
-            for (LoteNeto lote : lotes) { // una fila por lote; solo la primera lleva número
-                LocalDate vence = lote.lote().getFechaVencimiento();
-                filas.add(fila(primera ? numero : null, item, lote.lote().getNumeroLote(),
-                        vence == null ? null : vence.format(MES_ANIO), lote.cantidad()));
-                primera = false;
-            }
-        }
+        List<NotaPedido.Fila> filas = porLote(pedido).stream()
+                .map(f -> fila(f.numero(), f.item(), f.numeroLote(), f.vencimiento(), f.cantidad())).toList();
 
         boolean borrador = pedido.getEstado() == EstadoPedido.BORRADOR;
         if (pedido.getDocumento() == DocumentoPedido.SOLO_TABLA) {
@@ -972,6 +959,54 @@ public class PedidoService {
         String archivo = pedido.getNumero() != null ? "nota-pedido-" + pedido.getNumero()
                 : "pedido-borrador-" + pedido.getId();
         return conEncabezado(pedido, filas, archivo, NotaPedido.Hoja.NOTA);
+    }
+
+    /** Una fila de la nota. Cuando un ítem salió de varios lotes hay una por lote, y solo la primera lleva número. */
+    private record FilaPorLote(Integer numero, PedidoItem item, Lote lote, int cantidad) {
+
+        String numeroLote() {
+            return lote == null ? null : lote.getNumeroLote();
+        }
+
+        String vencimiento() {
+            return PedidoService.vencimiento(lote);
+        }
+    }
+
+    private List<FilaPorLote> porLote(Pedido pedido) {
+        Map<Long, List<LoteNeto>> entregado = entregadoPorItem(pedido);
+        List<FilaPorLote> filas = new ArrayList<>();
+        int numero = 0;
+        for (PedidoItem item : pedido.getItems()) {
+            if (item.getCantidad() == 0) {
+                continue; // se quitó en una corrección
+            }
+            numero++;
+            List<LoteNeto> lotes = entregado.getOrDefault(item.getId(), List.of());
+            if (lotes.isEmpty()) {
+                filas.add(new FilaPorLote(numero, item, null, item.getCantidad()));
+            }
+            for (LoteNeto lote : lotes) {
+                filas.add(new FilaPorLote(lote == lotes.getFirst() ? numero : null, item, lote.lote(), lote.cantidad()));
+            }
+        }
+        return filas;
+    }
+
+    /** Lo que se factura de un pedido despachado: lo mismo que dice su nota. Los "Solo tabla" no se facturan. */
+    @Transactional(readOnly = true)
+    public VentaFacturable ventaFacturable(Long id) {
+        Pedido pedido = buscar(id);
+        if (pedido.getEstado() != EstadoPedido.DESPACHADO || pedido.getDocumento() != DocumentoPedido.NOTA) {
+            throw new ConflictoException("Solo se facturan los pedidos despachados con nota de pedido");
+        }
+        CobroResponse cobro = cobro(pedido);
+        return new VentaFacturable(pedido.getNumero(), pedido.getCliente(), pedido.getLocal().getDireccion(),
+                cobro.plazoDias(), cobro.vence(), cobro.saldo().signum() == 0,
+                porLote(pedido).stream().map(f -> new VentaFacturable.Linea(f.item().getDescripcion(),
+                        f.item().getPresentacion(), f.item().getMarca(),
+                        f.item().esManual() ? null : f.item().getProducto().getUnidadMedida(), f.numeroLote(),
+                        f.vencimiento(), f.cantidad(), f.item().getPrecioUnitario())).toList());
     }
 
     /**
@@ -1309,7 +1344,9 @@ public class PedidoService {
                                 List.of(c.getDetalle().split("\n")), c.getTotalAnterior(), c.getTotalNuevo()))
                         .toList(),
                 costoDe(pedido, pedido.getEstado() == EstadoPedido.DESPACHADO
-                        ? costos.despachados(List.of(pedido.getId())) : Map.of()));
+                        ? costos.despachados(List.of(pedido.getId())) : Map.of()),
+                pedido.getEstado() == EstadoPedido.DESPACHADO && pedido.getDocumento() == DocumentoPedido.NOTA
+                        ? comprobantes.delPedido(pedido.getId()) : null);
     }
 
     /** El pedido original y sus saldos, con lo entregado y lo pendiente (solo para uso interno). */

@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 
 import org.apache.poi.xssf.usermodel.XSSFRow;
@@ -21,6 +22,7 @@ import com.evamoreno.inventario.catalogo.Exportaciones.Grupo;
 import com.evamoreno.inventario.catalogo.Exportaciones.Inventario;
 import com.evamoreno.inventario.catalogo.Exportaciones.Item;
 import com.evamoreno.inventario.common.EstiloPdf;
+import com.evamoreno.inventario.common.EstiloPdf.Dato;
 
 /** Dibuja el inventario completo (Excel) y el catálogo para clientes (Excel y PDF). */
 final class ArchivosExportados {
@@ -129,8 +131,9 @@ final class ArchivosExportados {
         ByteArrayOutputStream salida = new ByteArrayOutputStream();
         Document documento = EstiloPdf.documento(salida);
         documento.open();
-        documento.add(EstiloPdf.encabezado(catalogo.logo(), catalogo.negocio(), catalogo.negocioDireccion(),
-                catalogo.negocioTelefono(), catalogo.conPrecios() ? "LISTA DE PRECIOS" : "CATÁLOGO", null));
+        documento.add(EstiloPdf.encabezado(catalogo.logo(), catalogo.negocio(),
+                List.of(new Dato("", catalogo.negocioDireccion()), new Dato("Tel. ", catalogo.negocioTelefono())),
+                catalogo.conPrecios() ? "LISTA DE PRECIOS" : "CATÁLOGO"));
         Paragraph subtitulo = new Paragraph(subtitulo(catalogo), EstiloPdf.CELDA);
         subtitulo.setSpacingAfter(7);
         documento.add(subtitulo);

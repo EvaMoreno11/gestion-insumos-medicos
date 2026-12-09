@@ -1,0 +1,454 @@
+package com.evamoreno.inventario.facturacion;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import javax.imageio.ImageIO;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.openpdf.text.pdf.PdfDictionary;
+import org.openpdf.text.pdf.PdfName;
+import org.openpdf.text.pdf.PdfReader;
+import org.openpdf.text.pdf.parser.PdfTextExtractor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.test.web.servlet.ResultActions;
+import org.w3c.dom.Document;
+
+import com.evamoreno.inventario.IntegracionTest;
+import com.jayway.jsonpath.JsonPath;
+
+/** Facturar un pedido, con un SUNAT de mentira. "Hoy" es el 15/06/2026 (reloj fijo de los tests). */
+class FacturacionTest extends IntegracionTest {
+
+    private static final SunatDeMentira SUNAT = new SunatDeMentira();
+    private static final String URL = "/api/facturacion";
+    private static final String RUC_CLIENTE = "20123456786";
+
+    @Autowired
+    private EnvioDeComprobantes envio;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    private int clientes;
+
+    @DynamicPropertySource
+    static void propiedades(DynamicPropertyRegistry registro) {
+        registro.add("app.facturacion.ambiente", () -> "PRUEBAS");
+        registro.add("app.facturacion.url-envio", SUNAT::urlEnvio);
+        registro.add("app.facturacion.url-consulta", SUNAT::urlConsulta);
+    }
+
+    @BeforeEach
+    void configurar() throws Exception {
+        SUNAT.reiniciar();
+        putJson(URL, """
+                {"ruc": "20000000001", "razonSocial": "EMPRESA DEMO S.A.C.", "descripcion": "Venta de insumos de ejemplo",
+                 "correo": "demo@ejemplo.com", "serieFactura": "F002", "serieBoleta": "B002"}""")
+                .andExpect(status().isOk());
+    }
+
+    // ------------------------------------------------------------------ ayudas
+
+    private ResultActions postJson(String url, String json) throws Exception {
+        return mockMvc.perform(post(url).contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    private ResultActions putJson(String url, String json) throws Exception {
+        return mockMvc.perform(put(url).contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    private static Long numero(ResultActions resultado, String ruta) throws Exception {
+        return ((Number) JsonPath.read(resultado.andReturn().getResponse().getContentAsString(), ruta)).longValue();
+    }
+
+    private Long cliente(String ruc) throws Exception {
+        return crear("/api/clientes", """
+                {"nombre": "Botica %d", "rucDni": %s, "porcentaje": 10, "locales": [{"direccion": "Av. Uno 1"}]}"""
+                .formatted(++clientes, ruc == null ? null : "\"" + ruc + "\""));
+    }
+
+    /** Pedido despachado de un ítem a mano de ese precio. */
+    private Long despachado(Long cliente, String documento, String precio) throws Exception {
+        Long pedido = crear("/api/pedidos", """
+                {"clienteId": %d, "documento": "%s"}""".formatted(cliente, documento));
+        item(pedido, "Gasa", precio);
+        despachar(pedido);
+        return pedido;
+    }
+
+    private void item(Long pedido, String descripcion, String precio) throws Exception {
+        postJson("/api/pedidos/" + pedido + "/items", """
+                {"descripcion": "%s", "presentacion": "Paquete x 10", "cantidad": 1, "precio": %s}"""
+                .formatted(descripcion, precio)).andExpect(status().isOk());
+    }
+
+    private void despachar(Long pedido) throws Exception {
+        postJson("/api/pedidos/" + pedido + "/despachar", "").andExpect(jsonPath("$.estado").value("DESPACHADO"));
+    }
+
+    private ResultActions emitir(Long pedido, String tipo, String documento, String total) throws Exception {
+        return postJson(URL + "/pedidos/" + pedido, """
+                {"tipo": "%s", "documento": %s, "nombre": "BOTICA EL EJEMPLO S.A.C.", "direccion": "Av. Central 789",
+                 "total": %s}""".formatted(tipo, documento == null ? null : "\"" + documento + "\"", total));
+    }
+
+    private ResultActions factura(Long pedido) throws Exception {
+        return emitir(pedido, "FACTURA", RUC_CLIENTE, "118").andExpect(status().isCreated());
+    }
+
+    private Long despachadoDe118() throws Exception {
+        return despachado(cliente(null), "NOTA", "118");
+    }
+
+    private byte[] pdf(Long comprobante) throws Exception {
+        return mockMvc.perform(get(URL + "/comprobantes/{id}/pdf", comprobante)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+    }
+
+    // ------------------------------------------------------------------ emitir
+
+    @Test
+    void facturaUnPedidoConSusLotesYSuCredito() throws Exception {
+        Long guantes = crear("/api/productos", """
+                {"nombre": "Guantes M", "marca": "Marca A", "categoriaId": %d, "presentacion": "Caja x 100",
+                 "unidadMedida": "Caja", "costo": 10}""".formatted(idCategoria("Otros")));
+        for (String lote : List.of("L1", "L2")) {
+            postJson("/api/movimientos/entrada", """
+                    {"productoId": %d, "numeroLote": "%s", "fechaVencimiento": "2029-0%s-01", "cantidad": 5, "costo": 10}"""
+                    .formatted(guantes, lote, lote.substring(1))).andExpect(status().isCreated());
+        }
+        Long pedido = crear("/api/pedidos", """
+                {"clienteId": %d}""".formatted(cliente(RUC_CLIENTE)));
+        postJson("/api/pedidos/" + pedido + "/items", """
+                {"productoId": %d, "cantidad": 8}""".formatted(guantes)).andExpect(status().isOk());
+        despachar(pedido);
+        putJson("/api/pedidos/" + pedido + "/plazo", "{\"plazoDias\": 30}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.facturacion.ambiente").value("PRUEBAS"))
+                .andExpect(jsonPath("$.facturacion.comprobante").value(nullValue()));
+
+        mockMvc.perform(get(URL + "/pedidos/{id}", pedido)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.tipo").value("FACTURA"))
+                .andExpect(jsonPath("$.documento").value(RUC_CLIENTE))
+                .andExpect(jsonPath("$.nombre").value("Botica 1"))
+                .andExpect(jsonPath("$.direccion").value("Av. Uno 1"))
+                .andExpect(jsonPath("$.vence").value("2026-07-15"))
+                .andExpect(jsonPath("$.plazoDias").value(30))
+                .andExpect(jsonPath("$.lineas[0].descripcion")
+                        .value("Guantes M, Caja x 100, Marca A\nLOTE: L1 VCTO: 01/2029"))
+                .andExpect(jsonPath("$.lineas[0].cantidad").value(5))
+                .andExpect(jsonPath("$.lineas[1].cantidad").value(3))
+                .andExpect(jsonPath("$.gravada").value(74.58))
+                .andExpect(jsonPath("$.igv").value(13.42))
+                .andExpect(jsonPath("$.total").value(88.00));
+
+        Long id = numero(postJson(URL + "/pedidos/" + pedido, """
+                {"tipo": "FACTURA", "documento": "%s", "nombre": "BOTICA EL EJEMPLO S.A.C.", "direccion": "Av. Central 789",
+                 "vence": "2026-07-15", "total": 88}""".formatted(RUC_CLIENTE))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.numero").value("F002-000001"))
+                .andExpect(jsonPath("$.estado").value("ACEPTADO"))
+                .andExpect(jsonPath("$.mensaje").value(nullValue())), "$.id");
+
+        assertThat(SUNAT.usuarios).containsExactly("20000000001MODDATOS");
+        Document xml = SUNAT.recibidos.getFirst();
+        assertThat(Xml.texto(xml, "InvoicedQuantity")).isEqualTo("5");
+        assertThat(Xml.texto(xml, "PaymentDueDate")).isEqualTo("2026-07-15");
+        assertThat(Xml.texto(xml, "PayableAmount")).isEqualTo("88.00");
+        assertThat(Xml.texto(xml, "IssueDate")).isEqualTo("2026-06-15");
+        try (PdfReader lector = new PdfReader(pdf(id))) {
+            assertThat(lector.getNumberOfPages()).isEqualTo(1);
+            assertThat(new PdfTextExtractor(lector).getTextFromPage(1)).contains("PRUEBA - SIN VALOR LEGAL",
+                    "RUC 20000000001", "FACTURA ELECTRÓNICA", "F002-000001", "Venta de insumos de ejemplo",
+                    "demo@ejemplo.com", "BOTICA EL EJEMPLO S.A.C.", "LOTE: L2 VCTO: 02/2029", "Crédito", "15/07/2026",
+                    "OCHENTA Y OCHO CON 00/100 SOLES", "74.58", "13.42");
+        }
+        mockMvc.perform(get("/api/pedidos/{id}", pedido))
+                .andExpect(jsonPath("$.facturacion.comprobante.numero").value("F002-000001"))
+                .andExpect(jsonPath("$.facturacion.comprobante.estado").value("ACEPTADO"));
+    }
+
+    @Test
+    void laDescripcionDelNegocioNoSaleEnLaNotaDePedido() throws Exception {
+        byte[] nota = mockMvc.perform(get("/api/pedidos/{id}/nota.pdf", despachadoDe118())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        try (PdfReader lector = new PdfReader(nota)) {
+            assertThat(new PdfTextExtractor(lector).getTextFromPage(1)).contains("NOTA DE PEDIDO")
+                    .doesNotContain("Venta de insumos", "demo@ejemplo.com");
+        }
+    }
+
+    @Test
+    void recuerdaLosDatosDelClienteParaLaSiguienteFactura() throws Exception {
+        Long cliente = cliente(null);
+        factura(despachado(cliente, "NOTA", "118"));
+
+        mockMvc.perform(get(URL + "/pedidos/{id}", despachado(cliente, "NOTA", "50")))
+                .andExpect(jsonPath("$.documento").value(RUC_CLIENTE))
+                .andExpect(jsonPath("$.nombre").value("BOTICA EL EJEMPLO S.A.C."))
+                .andExpect(jsonPath("$.direccion").value("Av. Central 789"));
+        mockMvc.perform(get("/api/clientes/{id}", cliente)).andExpect(jsonPath("$.nombre").value("Botica 1"))
+                .andExpect(jsonPath("$.rucDni").value(RUC_CLIENTE));
+    }
+
+    @Test
+    void cadaSerieLlevaSuPropiaNumeracion() throws Exception {
+        factura(despachadoDe118()).andExpect(jsonPath("$.numero").value("F002-000001"));
+        emitir(despachadoDe118(), "BOLETA", "12345678", "118").andExpect(jsonPath("$.numero").value("B002-000001"));
+        emitir(despachadoDe118(), "BOLETA", null, "118").andExpect(jsonPath("$.numero").value("B002-000002"));
+        factura(despachadoDe118()).andExpect(jsonPath("$.numero").value("F002-000002"));
+        assertThat(SUNAT.recibidos).hasSize(4);
+    }
+
+    @Test
+    void unClienteConDniVaConBoleta() throws Exception {
+        mockMvc.perform(get(URL + "/pedidos/{id}", despachado(cliente("12345678"), "NOTA", "118")))
+                .andExpect(jsonPath("$.tipo").value("BOLETA"));
+    }
+
+    // ------------------------------------------------------------------ lo que no se puede
+
+    @Test
+    void noEmiteConDatosQueSunatRechazaria() throws Exception {
+        Long pedido = despachadoDe118();
+        emitir(pedido, "FACTURA", null, "118").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("hace falta el RUC")));
+        emitir(pedido, "FACTURA", "20123456789", "118").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("no es válido")));
+        emitir(pedido, "FACTURA", "12345678", "118").andExpect(status().isBadRequest());
+        emitir(pedido, "BOLETA", "1234", "118").andExpect(status().isBadRequest());
+        emitir(pedido, "FACTURA", RUC_CLIENTE, "117").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("cambió")));
+        postJson(URL + "/pedidos/" + pedido, """
+                {"tipo": "FACTURA", "documento": "%s", "nombre": "BOTICA", "vence": "2026-06-15", "total": 118}"""
+                .formatted(RUC_CLIENTE)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("después de hoy")));
+        emitir(despachado(cliente(null), "NOTA", "700.10"), "BOLETA", null, "700.10").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("DNI")));
+        assertThat(SUNAT.recibidos).isEmpty();
+
+        factura(pedido).andExpect(jsonPath("$.numero").value("F002-000001")); // ningún intento gastó un número
+    }
+
+    @Test
+    void soloSeFacturanLosDespachadosConNota() throws Exception {
+        Long soloTabla = despachado(cliente(null), "SOLO_TABLA", "118");
+        emitir(soloTabla, "FACTURA", RUC_CLIENTE, "118").andExpect(status().isConflict());
+        mockMvc.perform(get("/api/pedidos/{id}", soloTabla)).andExpect(jsonPath("$.facturacion").value(nullValue()));
+
+        Long pendiente = crear("/api/pedidos", """
+                {"clienteId": %d}""".formatted(cliente(null)));
+        item(pendiente, "Gasa", "118");
+        emitir(pendiente, "FACTURA", RUC_CLIENTE, "118").andExpect(status().isConflict());
+        assertThat(SUNAT.recibidos).isEmpty();
+    }
+
+    @Test
+    void unPedidoFacturadoNoSeFacturaOtraVezNiSeCorrige() throws Exception {
+        Long pedido = despachadoDe118();
+        factura(pedido);
+        emitir(pedido, "FACTURA", RUC_CLIENTE, "118").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("F002-000001")));
+        postJson("/api/pedidos/" + pedido + "/correcciones", "{\"motivo\": \"x\", \"cambios\": []}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("F002-000001")));
+        assertThat(SUNAT.recibidos).hasSize(1);
+    }
+
+    @Test
+    void dosToquesALaVezEmitenUnaSolaFactura() throws Exception {
+        Long pedido = despachadoDe118();
+        Long cliente = jdbc.sql("SELECT cliente_id FROM pedido WHERE id = :id").param("id", pedido).query(Long.class)
+                .single();
+        TestTransaction.flagForCommit(); // las dos peticiones van en transacciones de verdad
+        TestTransaction.end();
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> toque = () -> emitir(pedido, "FACTURA", RUC_CLIENTE, "118").andReturn().getResponse()
+                    .getStatus();
+            List<Integer> respuestas = hilos.invokeAll(List.of(toque, toque)).stream().map(Future::resultNow).toList();
+            assertThat(respuestas).containsExactlyInAnyOrder(201, 409);
+            assertThat(SUNAT.recibidos).hasSize(1);
+        } finally {
+            jdbc.sql("DELETE FROM comprobante").update();
+            jdbc.sql("DELETE FROM pedido WHERE id = :id").param("id", pedido).update();
+            jdbc.sql("DELETE FROM cliente WHERE id = :id").param("id", cliente).update();
+            jdbc.sql("UPDATE facturacion SET ruc = NULL, razon_social = NULL").update();
+            jdbc.sql("UPDATE numeracion_nota SET siguiente = siguiente - 1").update();
+        }
+    }
+
+    // ------------------------------------------------------------------ lo que responde SUNAT
+
+    @Test
+    void conObservacionesTambienEsValida() throws Exception {
+        SUNAT.alEnviar = SunatDeMentira.aceptado("4233 - Un dato no es exacto");
+        factura(despachadoDe118()).andExpect(jsonPath("$.estado").value("ACEPTADO"))
+                .andExpect(jsonPath("$.mensaje").value("4233 - Un dato no es exacto"));
+    }
+
+    @Test
+    void siLaRechazaSePuedeEmitirOtraConOtroNumero() throws Exception {
+        Long pedido = despachadoDe118();
+        SUNAT.alEnviar = SunatDeMentira.rechazado(2017, "El RUC del cliente no existe");
+        Long rechazada = numero(factura(pedido).andExpect(jsonPath("$.estado").value("RECHAZADO"))
+                .andExpect(jsonPath("$.mensaje").value("El RUC del cliente no existe")), "$.id");
+        mockMvc.perform(get(URL + "/comprobantes/{id}/pdf", rechazada)).andExpect(status().isConflict());
+
+        SUNAT.alEnviar = SunatDeMentira.aceptado();
+        factura(pedido).andExpect(jsonPath("$.numero").value("F002-000002"))
+                .andExpect(jsonPath("$.estado").value("ACEPTADO"));
+    }
+
+    @Test
+    void siSunatEstaCaidoQuedaPorEnviarYSaleDespuesConElMismoNumero() throws Exception {
+        Long pedido = despachadoDe118();
+        Long id = null;
+        for (var falla : List.of(SunatDeMentira.caido(), SunatDeMentira.corta(),
+                SunatDeMentira.error("soap-env:Server.0109", "El sistema no puede responder"))) {
+            SUNAT.alEnviar = falla;
+            ResultActions r = id == null ? factura(pedido) : postJson(URL + "/comprobantes/" + id + "/enviar", "");
+            id = numero(r.andExpect(jsonPath("$.estado").value("POR_ENVIAR"))
+                    .andExpect(jsonPath("$.numero").value("F002-000001"))
+                    .andExpect(jsonPath("$.mensaje", containsString("SUNAT"))), "$.id");
+        }
+        assertThat(pdf(id)).isNotEmpty();
+
+        SUNAT.alEnviar = SunatDeMentira.aceptado();
+        envio.enviarPendientes(); // lo que hace la app sola
+        mockMvc.perform(get("/api/pedidos/{id}", pedido))
+                .andExpect(jsonPath("$.facturacion.comprobante.numero").value("F002-000001"))
+                .andExpect(jsonPath("$.facturacion.comprobante.estado").value("ACEPTADO"));
+
+        int enviados = SUNAT.recibidos.size();
+        postJson(URL + "/comprobantes/" + id + "/enviar", "").andExpect(jsonPath("$.estado").value("ACEPTADO"));
+        assertThat(SUNAT.recibidos).hasSize(enviados); // ya aceptada, no se envía otra vez
+    }
+
+    @Test
+    void siSePerdioLaRespuestaRecuperaLaConstancia() throws Exception {
+        SUNAT.alEnviar = SunatDeMentira.corta(); // SUNAT la recibió, pero la respuesta no llegó
+        Long id = numero(factura(despachadoDe118()).andExpect(jsonPath("$.estado").value("POR_ENVIAR")), "$.id");
+
+        SUNAT.alEnviar = SunatDeMentira.error("soap-env:Client.1033", "El comprobante fue registrado previamente");
+        SUNAT.alConsultar = SunatDeMentira.caido();
+        postJson(URL + "/comprobantes/" + id + "/enviar", "").andExpect(jsonPath("$.estado").value("POR_ENVIAR"));
+
+        SUNAT.alConsultar = SunatDeMentira.yaAceptado();
+        postJson(URL + "/comprobantes/" + id + "/enviar", "").andExpect(jsonPath("$.estado").value("ACEPTADO"));
+        assertThat(SUNAT.consultas).isEqualTo(2);
+    }
+
+    @Test
+    void siElNumeroYaEstabaUsadoNoTomaLaConstanciaDeOtraFactura() throws Exception {
+        Long pedido = despachadoDe118();
+        SUNAT.alEnviar = SunatDeMentira.error("soap-env:Client.1033", "El comprobante fue registrado previamente");
+        SUNAT.alConsultar = SunatDeMentira.yaAceptado();
+        factura(pedido).andExpect(jsonPath("$.estado").value("RECHAZADO"))
+                .andExpect(jsonPath("$.mensaje", containsString("ya se usó")));
+        assertThat(SUNAT.consultas).isZero();
+
+        SUNAT.alEnviar = SunatDeMentira.aceptado();
+        factura(pedido).andExpect(jsonPath("$.numero").value("F002-000002"))
+                .andExpect(jsonPath("$.estado").value("ACEPTADO"));
+    }
+
+    @Test
+    void unErrorDelComprobanteNoSeReintentaParaSiempre() throws Exception {
+        SUNAT.alEnviar = SunatDeMentira.error("soap-env:Client.2335", "El documento fue alterado");
+        factura(despachadoDe118()).andExpect(jsonPath("$.estado").value("RECHAZADO"))
+                .andExpect(jsonPath("$.mensaje", containsString("2335")));
+    }
+
+    // ------------------------------------------------------------------ PDF y configuración
+
+    @Test
+    void lasCuentasSalenConElLogoDelBancoOConSuNombre() throws Exception {
+        Long id = numero(factura(despachadoDe118()), "$.id");
+        assertThat(imagenes(pdf(id))).isEqualTo(1); // solo el QR: sin logo del negocio no sale nada en su lugar
+
+        ResultActions r = postJson(URL + "/cuentas", """
+                {"banco": "Banco Demo", "numero": "000-0000000-0-01", "cci": "002-000-000000000001-01"}""")
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.cuentas[0].conLogo").value(false));
+        Long cuenta = numero(r, "$.cuentas[0].id");
+        try (PdfReader lector = new PdfReader(pdf(id))) {
+            assertThat(new PdfTextExtractor(lector).getTextFromPage(1)).contains("Banco Demo", "(SOLES) 000-0000000-0-01",
+                    "CCI: 002-000-000000000001-01").doesNotContain("LOGO");
+        }
+
+        mockMvc.perform(multipart(URL + "/cuentas/{id}/logo", cuenta).file(png())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.cuentas[0].conLogo").value(true));
+        assertThat(imagenes(pdf(id))).isEqualTo(2);
+        try (PdfReader lector = new PdfReader(pdf(id))) {
+            assertThat(new PdfTextExtractor(lector).getTextFromPage(1)).doesNotContain("Banco Demo");
+        }
+
+        mockMvc.perform(delete(URL + "/cuentas/{id}/logo", cuenta)).andExpect(jsonPath("$.cuentas[0].conLogo").value(false));
+        putJson(URL + "/cuentas/" + cuenta, "{\"banco\": \"Otro Banco\", \"numero\": \"1\"}")
+                .andExpect(jsonPath("$.cuentas[0].banco").value("Otro Banco"));
+        mockMvc.perform(delete(URL + "/cuentas/{id}", cuenta)).andExpect(jsonPath("$.cuentas.length()").value(0));
+        mockMvc.perform(delete(URL + "/cuentas/{id}", cuenta)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void elTotalDeUnaFacturaLargaNuncaQuedaSoloEnLaUltimaHoja() throws Exception {
+        for (int productos : new int[] { 12, 17, 19, 21, 24, 40 }) {
+            Long pedido = crear("/api/pedidos", """
+                    {"clienteId": %d}""".formatted(cliente(null)));
+            for (int i = 1; i <= productos; i++) {
+                item(pedido, "Producto " + i, "10");
+            }
+            despachar(pedido);
+            Long id = numero(emitir(pedido, "BOLETA", "12345678", productos + "0").andExpect(status().isCreated()), "$.id");
+            try (PdfReader lector = new PdfReader(pdf(id))) {
+                assertThat(new PdfTextExtractor(lector).getTextFromPage(lector.getNumberOfPages()))
+                        .contains("Producto " + productos, "SON:", "Op. gravada", "TOTAL");
+            }
+        }
+    }
+
+    @Test
+    void revisaElRucYLasSeriesDeLaConfiguracion() throws Exception {
+        String datos = """
+                {"ruc": "%s", "razonSocial": "EMPRESA DEMO S.A.C.", "serieFactura": "%s", "serieBoleta": "B002"}""";
+        putJson(URL, datos.formatted("20000000002", "F002")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("RUC")));
+        putJson(URL, datos.formatted("20000000001", "X002")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.serieFactura").exists());
+    }
+
+    private static MockMultipartFile png() throws IOException {
+        ByteArrayOutputStream salida = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(120, 40, BufferedImage.TYPE_INT_RGB), "png", salida);
+        return new MockMultipartFile("archivo", "banco.png", "image/png", salida.toByteArray());
+    }
+
+    private static int imagenes(byte[] pdf) throws IOException {
+        try (PdfReader lector = new PdfReader(pdf)) {
+            PdfDictionary objetos = lector.getPageN(1).getAsDict(PdfName.RESOURCES).getAsDict(PdfName.XOBJECT);
+            return objetos == null ? 0 : objetos.size();
+        }
+    }
+}

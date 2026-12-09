@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
+import com.evamoreno.inventario.facturacion.FacturacionDto;
 import com.evamoreno.inventario.common.Pagina;
 
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -305,13 +306,16 @@ public final class PedidoDto {
      * @param origenNumero         número de la nota del pedido original (null si aún no tiene o es "Solo tabla")
      * @param grupo                el pedido original y sus saldos; null si el pedido no se dividió
      * @param cobro                pagos y plazo; null si el pedido no está despachado
+     * @param facturacion          su factura o boleta; null si no se factura: no está despachado, es "Solo tabla" o la
+     *                             facturación está apagada
      */
     public record Detalle(Long id, String numero, EstadoPedido estado, DocumentoPedido documento, Long clienteId,
             String cliente, Long localId, String local, String direccion, String contacto, String telefono,
             BigDecimal porcentaje, String categoria, String nota, List<ItemResponse> items, BigDecimal total,
             int itemsConFaltante, int itemsSinPrecio, boolean listoParaDespachar, boolean puedeEntregarParcial,
             Long origenId, String origenNumero, Grupo grupo, Instant creadoEn, Instant despachadoEn,
-            CobroResponse cobro, List<CorreccionResponse> correcciones, CostoPedido costo) {
+            CobroResponse cobro, List<CorreccionResponse> correcciones, CostoPedido costo,
+            FacturacionDto.DelPedido facturacion) {
     }
 
     public record PagoResponse(Long id, LocalDate fecha, BigDecimal monto, Pago.Medio medio, String nota) {
