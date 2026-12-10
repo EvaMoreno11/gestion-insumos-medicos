@@ -56,6 +56,10 @@ public class ResumenService {
     /** Productos más vendidos: hasta cuántos se pueden ver por ventas y cuántos por ganancia. */
     private static final int MAXIMO_PRODUCTOS = 50;
     private static final int MAXIMO_LISTA = 20;
+    /** Cuántos locales tiene el cliente "c" y el nombre de uno, para reconocerlo por su botica (ver botica()). */
+    private static final String LOCALES = """
+            (SELECT COUNT(*) FROM cliente_local l WHERE l.cliente_id = c.id) AS locales,
+            (SELECT MIN(l.nombre) FROM cliente_local l WHERE l.cliente_id = c.id) AS nombre_local""";
 
     /**
      * Cada línea de los pedidos despachados en [inicio, fin), con lo vendido y lo que costó.
@@ -256,22 +260,24 @@ public class ResumenService {
     private List<ClienteTop> mejoresClientes(Periodo periodo) {
         Map<Long, MedallasClientes.Clasificacion> clasificacion = medallas.calcular();
         return consulta("""
-                SELECT c.id, c.nombre, COUNT(DISTINCT lineas.pedido_id) AS pedidos, SUM(lineas.venta) AS ventas,
+                SELECT c.id, c.nombre, %s,
+                       COUNT(DISTINCT lineas.pedido_id) AS pedidos, SUM(lineas.venta) AS ventas,
                        COALESCE(SUM(lineas.venta) FILTER (WHERE NOT lineas.sin_costo), 0) AS ventas_con_costo,
                        COALESCE(SUM(lineas.costo) FILTER (WHERE NOT lineas.sin_costo), 0) AS costo
                 FROM (%s) lineas
                 JOIN cliente c ON c.id = lineas.cliente_id
                 GROUP BY c.id, c.nombre
                 ORDER BY ventas DESC, c.nombre
-                """.formatted(LINEAS_VENDIDAS), periodo.desde(), periodo.hasta())
+                """.formatted(LOCALES, LINEAS_VENDIDAS), periodo.desde(), periodo.hasta())
                 .query((rs, n) -> {
                     Totales t = new Totales(dinero(rs, "ventas"),
                             dinero(rs, "ventas").subtract(dinero(rs, "ventas_con_costo")), dinero(rs, "costo"),
                             rs.getLong("pedidos"));
                     MedallasClientes.Clasificacion c = clasificacion.getOrDefault(rs.getLong("id"),
                             MedallasClientes.Clasificacion.SIN_COMPRAS);
-                    return new ClienteTop(rs.getLong("id"), rs.getString("nombre"), t.pedidos(), t.ventas(),
-                            t.ganancia(), t.margen(), c.medalla(), c.dormido());
+                    return new ClienteTop(rs.getLong("id"), rs.getString("nombre"), botica(rs),
+                            rs.getInt("locales"), t.pedidos(), t.ventas(), t.ganancia(), t.margen(), c.medalla(),
+                            c.dormido());
                 })
                 .list();
     }
@@ -311,7 +317,7 @@ public class ResumenService {
     private List<ClienteInactivo> clientesInactivos(LocalDate hoy) {
         OffsetDateTime limite = inicioDelDia(hoy.minusDays(DIAS_INACTIVO));
         return jdbc.sql("""
-                SELECT c.id, c.nombre, MAX(p.despachado_en) AS ultimo,
+                SELECT c.id, c.nombre, %s, MAX(p.despachado_en) AS ultimo,
                        SUM(COALESCE(i.cantidad * i.precio_unitario, 0)) AS total
                 FROM cliente c
                 JOIN pedido p ON p.cliente_id = c.id AND p.estado = 'DESPACHADO'
@@ -323,12 +329,12 @@ public class ResumenService {
                 HAVING MAX(p.despachado_en) < :limite
                 ORDER BY total DESC
                 LIMIT %d
-                """.formatted(MAXIMO_LISTA))
+                """.formatted(LOCALES, MAXIMO_LISTA))
                 .param("limite", limite)
                 .query((rs, n) -> {
                     LocalDate ultimo = fecha(rs, "ultimo");
-                    return new ClienteInactivo(rs.getLong("id"), rs.getString("nombre"), ultimo,
-                            ChronoUnit.DAYS.between(ultimo, hoy), dinero(rs, "total"));
+                    return new ClienteInactivo(rs.getLong("id"), rs.getString("nombre"), botica(rs),
+                            rs.getInt("locales"), ultimo, ChronoUnit.DAYS.between(ultimo, hoy), dinero(rs, "total"));
                 })
                 .list();
     }
@@ -423,6 +429,10 @@ public class ResumenService {
 
     private LocalDate hoy() {
         return LocalDate.now(clock);
+    }
+
+    private static String botica(ResultSet rs) throws SQLException {
+        return ResumenDto.botica(rs.getString("nombre"), rs.getInt("locales"), rs.getString("nombre_local"));
     }
 
     private static BigDecimal dinero(ResultSet rs, String columna) throws SQLException {
