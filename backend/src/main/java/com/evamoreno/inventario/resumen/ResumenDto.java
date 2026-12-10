@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
+import com.evamoreno.inventario.common.TextoBusqueda;
+
 /**
  * Respuestas del resumen ejecutivo. Los montos incluyen IGV (igual que los costos y los precios).
  * Las ventas son los pedidos despachados en el periodo (con nota o "Solo tabla").
@@ -84,9 +86,14 @@ public final class ResumenDto {
      * @param ganancia ventas con costo conocido menos su costo real (como la ganancia del Resumen)
      * @param margen   % de ganancia sobre esas ventas, con 1 decimal; null si no hay ventas con costo
      */
-    /** @param medalla 🥇🥈🥉 por lo que dejó en los últimos 12 meses (ver MedallasClientes); dormido = 💤 */
-    public record ClienteTop(Long clienteId, String nombre, long pedidos, BigDecimal ventas, BigDecimal ganancia,
-            BigDecimal margen, MedallasClientes.Medalla medalla, boolean dormido) {
+    /**
+     * @param botica  el nombre de su único local, con el que lo reconocen (ver {@link #botica})
+     * @param locales cuántos locales tiene
+     * @param medalla 🥇🥈🥉 por lo que dejó en los últimos 12 meses (ver MedallasClientes); dormido = 💤
+     */
+    public record ClienteTop(Long clienteId, String nombre, String botica, int locales, long pedidos,
+            BigDecimal ventas, BigDecimal ganancia, BigDecimal margen, MedallasClientes.Medalla medalla,
+            boolean dormido) {
     }
 
     /**
@@ -99,9 +106,28 @@ public final class ResumenDto {
             BigDecimal ganancia, BigDecimal margen, BigDecimal ventasSinCosto, LocalDate ultimoPedido) {
     }
 
-    /** Cliente que compraba y no tiene pedidos recientes. */
-    public record ClienteInactivo(Long clienteId, String nombre, LocalDate ultimoPedido, long diasSinComprar,
-            BigDecimal totalHistorico) {
+    /**
+     * Cliente que compraba y no tiene pedidos recientes.
+     *
+     * @param botica  el nombre de su único local, con el que lo reconocen (ver {@link #botica})
+     * @param locales cuántos locales tiene
+     */
+    public record ClienteInactivo(Long clienteId, String nombre, String botica, int locales, LocalDate ultimoPedido,
+            long diasSinComprar, BigDecimal totalHistorico) {
+    }
+
+    /**
+     * En las listas, al cliente se le reconoce por su botica: el nombre de su único local. Si tiene varios locales, o
+     * su local no tiene nombre (o es el mismo del cliente), va por su nombre, que suele ser la razón social.
+     *
+     * @return null si va por su nombre
+     */
+    static String botica(String nombre, int locales, String nombreDelLocal) {
+        if (locales != 1 || nombreDelLocal == null || nombreDelLocal.isBlank()
+                || TextoBusqueda.normalizar(nombreDelLocal).equals(TextoBusqueda.normalizar(nombre))) {
+            return null;
+        }
+        return nombreDelLocal.strip();
     }
 
     /**

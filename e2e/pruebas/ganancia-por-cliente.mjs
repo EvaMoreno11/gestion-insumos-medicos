@@ -37,8 +37,8 @@ export default async function prueba(navegador) {
     nombre: `GUANTE GANANCIA E2E${s}`, marca: 'MARCA E2E', categoriaId, presentacion: 'Caja', unidadMedida: 'Caja', costo: 10,
   })
   await api('/api/movimientos/entrada', 'POST', { productoId: producto.id, numeroLote: `G${s}`, fechaVencimiento: '2029-01-01', cantidad: 100, costo: 10 })
-  const vender = async (nombre, cantidad, precio) => {
-    const cliente = await api('/api/clientes', 'POST', { nombre, porcentaje: 15, locales: [{ nombre: 'Principal', direccion: 'Av. Prueba 1' }] })
+  const vender = async (nombre, cantidad, precio, botica = null) => {
+    const cliente = await api('/api/clientes', 'POST', { nombre, porcentaje: 15, locales: [{ nombre: botica, direccion: 'Av. Prueba 1' }] })
     const pedido = await api('/api/pedidos', 'POST', { clienteId: cliente.id })
     const conItem = await api(`/api/pedidos/${pedido.id}/items`, 'POST', { productoId: producto.id, cantidad })
     await api(`/api/pedidos/${pedido.id}/items/${conItem.items[0].id}`, 'PUT', { cantidad, precio })
@@ -47,16 +47,17 @@ export default async function prueba(navegador) {
   }
   // Mucho con poco margen vs. poco con mucho margen
   const grande = await vender(`Botica Grande E2E${s}`, 20, 10.5) // 210, costó 200: gana 10 (4.8 %)
-  const chica = await vender(`Botica Chica E2E${s}`, 5, 15) //       75, costó 50: gana 25 (33.3 %)
+  const chica = await vender(`Botica Chica E2E${s}`, 5, 15, `La Chiquita E2E${s}`) // 75, costó 50: gana 25 (33.3 %)
 
   await p.goto(`${BASE}/resumen/detalles`)
   const tarjeta = p.getByRole('heading', { name: 'Mejores clientes' }).locator('xpath=ancestor::div[contains(@class, "rounded-2xl")][1]')
-  await tarjeta.getByText(`Botica Grande E2E${s}`).waitFor()
+  await tarjeta.getByRole('listitem').first().waitFor()
   const orden = async () => {
     const nombres = await tarjeta.getByRole('listitem').allInnerTexts()
     return [nombres.findIndex((t) => t.includes(`Botica Grande E2E${s}`)), nombres.findIndex((t) => t.includes(`Botica Chica E2E${s}`))]
   }
-  if (await tarjeta.getByText(`Botica Chica E2E${s}`).count() === 0) {
+  // Con muchos clientes en la base (corridas anteriores), pueden no estar entre los 10 primeros
+  if (Math.min(...(await orden())) < 0) {
     await tarjeta.getByRole('button', { name: /Ver todos los clientes/ }).click()
   }
   let [g, c] = await orden()
@@ -64,6 +65,8 @@ export default async function prueba(navegador) {
   const filaChica = await tarjeta.getByRole('listitem').filter({ hasText: `Botica Chica E2E${s}` }).innerText()
   if (!filaChica.includes('gana S/ 25.00 · 33.3 %')) throw new Error('fila: ' + filaChica)
   ok(`por ventas: la grande (S/ 210) antes que la chica; la chica muestra "gana S/ 25.00 · 33.3 %"`)
+  if (!filaChica.includes(`La Chiquita E2E${s}\nBotica Chica E2E${s} · 1 pedido`)) throw new Error('fila: ' + filaChica)
+  ok('con un solo local con nombre se la reconoce por su botica, y debajo su razón social')
 
   await tarjeta.getByRole('radio', { name: 'Ganancia' }).click()
   ;[g, c] = await orden()

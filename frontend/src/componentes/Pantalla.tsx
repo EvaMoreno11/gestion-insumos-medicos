@@ -61,7 +61,7 @@ const SECCIONES: Seccion[] = [
     urgente: true,
     textoAviso: (n) => `${n} ${n === 1 ? 'cliente' : 'clientes'} con cobros vencidos`,
   },
-  { a: '/facturas', icono: '📄', titulo: 'Facturas', conFacturacion: true },
+  { a: '/facturas', icono: '🏛️', titulo: 'Facturas', conFacturacion: true },
   {
     a: '/proveedores',
     icono: '🏭',

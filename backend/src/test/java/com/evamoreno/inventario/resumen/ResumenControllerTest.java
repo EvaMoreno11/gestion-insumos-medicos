@@ -12,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +67,14 @@ class ResumenControllerTest extends IntegracionTest {
     private Long cliente(String nombre) throws Exception {
         return crear("/api/clientes", """
                 {"nombre": "%s", "porcentaje": 10}""".formatted(nombre));
+    }
+
+    /** Un cliente con estos locales (cada uno con ese nombre). */
+    private Long clienteConLocales(String nombre, String... locales) throws Exception {
+        String json = Arrays.stream(locales).map(local -> """
+                {"nombre": "%s", "direccion": "Av. Demo 1"}""".formatted(local)).collect(Collectors.joining(", "));
+        return crear("/api/clientes", """
+                {"nombre": "%s", "porcentaje": 10, "locales": [%s]}""".formatted(nombre, json));
     }
 
     private Long pedido(Long clienteId, Long productoId, int cantidad) throws Exception {
@@ -215,6 +225,38 @@ class ResumenControllerTest extends IntegracionTest {
                 .andExpect(jsonPath("$.mejoresClientes[0].nombre").value("Botica 12"))
                 .andExpect(jsonPath("$.mejoresClientes[0].ventas").value(132.0))
                 .andExpect(jsonPath("$.mejoresClientes[0].ganancia").value(12.0));
+    }
+
+    @Test
+    void enLasListasSeLeReconocePorSuBoticaSiTieneUnSoloLocal() throws Exception {
+        Long jeringa = producto("Jeringa 5 ml", "10");
+        compra(jeringa, "J1", null, 100, "10");
+        despachar(pedido(clienteConLocales("INVERSIONES SALUD NORTE S.A.C.", "Botica San Martín"), jeringa, 5));
+        Long cadena = clienteConLocales("CADENA FARMA DEL SUR S.A.C.", "Sede Norte", "Sede Sur");
+        Long aLaSedeNorte = crear("/api/pedidos", """
+                {"clienteId": %d, "localId": %d}""".formatted(cadena,
+                id(mockMvc.perform(get("/api/clientes/{id}", cadena)), "$.locales[0].id")));
+        postJson("/api/pedidos/" + aLaSedeNorte + "/items", """
+                {"productoId": %d, "cantidad": 4}""".formatted(jeringa)).andExpect(status().isOk());
+        despachar(aLaSedeNorte);
+        despachar(pedido(clienteConLocales("Distribuidora Los Andes", ""), jeringa, 3));
+        despachar(pedido(clienteConLocales("Botica Rosita", "BOTICA ROSITA"), jeringa, 2));
+        Long antiguo = pedido(clienteConLocales("FARMACIAS UNIDAS E.I.R.L.", "Botica La Antigua"), jeringa, 1);
+        despachar(antiguo);
+        despachadoEl(antiguo, "2026-03-01");
+
+        mockMvc.perform(get(URL + "/detalles"))
+                .andExpect(jsonPath("$.mejoresClientes[0].nombre").value("INVERSIONES SALUD NORTE S.A.C."))
+                .andExpect(jsonPath("$.mejoresClientes[0].botica").value("Botica San Martín"))
+                .andExpect(jsonPath("$.mejoresClientes[0].locales").value(1))
+                // Con varios locales, sin nombre de local o con el mismo nombre, va por su nombre
+                .andExpect(jsonPath("$.mejoresClientes[1].botica").value(nullValue()))
+                .andExpect(jsonPath("$.mejoresClientes[1].locales").value(2))
+                .andExpect(jsonPath("$.mejoresClientes[2].botica").value(nullValue()))
+                .andExpect(jsonPath("$.mejoresClientes[3].botica").value(nullValue()))
+                .andExpect(jsonPath("$.clientesInactivos[0].nombre").value("FARMACIAS UNIDAS E.I.R.L."))
+                .andExpect(jsonPath("$.clientesInactivos[0].botica").value("Botica La Antigua"))
+                .andExpect(jsonPath("$.clientesInactivos[0].locales").value(1));
     }
 
     @Test

@@ -30,6 +30,7 @@ import com.evamoreno.inventario.facturacion.FacturacionDto.CuentaRequest;
 import com.evamoreno.inventario.facturacion.FacturacionDto.EmitirRequest;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Listado;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Propuesta;
+import com.evamoreno.inventario.facturacion.FacturacionDto.VistaPreviaRequest;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -56,6 +57,13 @@ class FacturacionController {
     @Operation(summary = "Ver cómo saldría la factura o boleta de un pedido despachado, antes de emitirla")
     public Propuesta propuesta(@PathVariable Long id) {
         return service.propuesta(id);
+    }
+
+    @GetMapping("/pedidos/{id}/vista-previa")
+    @Operation(summary = "Ver en PDF cómo saldría la factura o boleta con lo elegido, antes de emitirla",
+            description = "No se guarda, no usa número ni se envía a SUNAT. Revisa lo mismo que al emitir.")
+    public ResponseEntity<byte[]> vistaPrevia(@PathVariable Long id, @Valid VistaPreviaRequest datos) {
+        return pdf(service.vistaPrevia(id, datos), CacheControl.noStore());
     }
 
     @PostMapping("/pedidos/{id}")
@@ -111,8 +119,11 @@ class FacturacionController {
     @GetMapping("/comprobantes/{id}/pdf")
     @Operation(summary = "Ver la factura, boleta o nota de crédito en PDF")
     public ResponseEntity<byte[]> pdf(@PathVariable Long id) {
-        FacturacionService.Pdf pdf = service.pdf(id);
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+        return pdf(service.pdf(id), CacheControl.empty());
+    }
+
+    private static ResponseEntity<byte[]> pdf(FacturacionService.Pdf pdf, CacheControl cache) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF).cacheControl(cache)
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.inline().filename(pdf.nombre()).build().toString())
                 .body(pdf.contenido());

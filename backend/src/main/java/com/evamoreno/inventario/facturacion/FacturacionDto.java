@@ -212,4 +212,25 @@ public final class FacturacionDto {
             @NotNull(message = "Falta el total")
             BigDecimal total) {
     }
+
+    /** Lo elegido en la pantalla Facturar, para ver cómo saldría: lo mismo que {@link EmitirRequest}, sin el total. */
+    public record VistaPreviaRequest(
+            @NotNull(message = "Elige factura o boleta")
+            TipoComprobante tipo,
+
+            @Size(max = 11, message = "Máximo 11 dígitos")
+            String documento,
+
+            @Size(max = 200, message = "Máximo 200 caracteres")
+            String nombre,
+
+            @Size(max = 200, message = "Máximo 200 caracteres")
+            String direccion,
+
+            LocalDate vence) {
+
+        EmitirRequest comoEmision() {
+            return new EmitirRequest(tipo, documento, nombre, direccion, vence, null);
+        }
+    }
 }
