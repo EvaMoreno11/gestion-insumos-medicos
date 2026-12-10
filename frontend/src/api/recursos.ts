@@ -38,7 +38,7 @@ import type {
   ProductoDetalle,
   ProductoResumen,
   PropuestaFactura,
-  TipoComprobante,
+  EleccionFactura,
   Proveedor,
   ResultadoImportacion,
   ResultadoImportacionClientes,
@@ -107,6 +107,16 @@ export const rutas = {
   catalogo: (formato: 'pdf' | 'xlsx', clienteId?: number) =>
     `/api/exportar/catalogo.${formato}${clienteId === undefined ? '' : `?clienteId=${clienteId}`}`,
   comprobante: (id: number) => `/api/facturacion/comprobantes/${id}/pdf`,
+  /** Cómo saldría la factura o boleta con lo elegido, sin emitirla */
+  vistaPrevia: (pedidoId: number, eleccion: EleccionFactura) => {
+    const query = new URLSearchParams()
+    for (const [clave, valor] of Object.entries(eleccion)) {
+      if (valor !== null && valor !== '') {
+        query.set(clave, valor)
+      }
+    }
+    return `/api/facturacion/pedidos/${pedidoId}/vista-previa?${query.toString()}`
+  },
 }
 
 export const movimientos = {
@@ -385,17 +395,8 @@ export const facturacion = {
   /** Cómo saldría la factura o boleta del pedido */
   propuesta: (pedidoId: number) => api<PropuestaFactura>(`/api/facturacion/pedidos/${pedidoId}`),
   /** Emite y envía a SUNAT. El total es el que se revisó: si el pedido cambió, no se emite */
-  emitir: (
-    pedidoId: number,
-    datos: {
-      tipo: TipoComprobante
-      documento: string | null
-      nombre: string | null
-      direccion: string | null
-      vence: string | null
-      total: number
-    },
-  ) => api<Comprobante>(`/api/facturacion/pedidos/${pedidoId}`, { metodo: 'POST', cuerpo: datos }),
+  emitir: (pedidoId: number, datos: EleccionFactura & { total: number }) =>
+    api<Comprobante>(`/api/facturacion/pedidos/${pedidoId}`, { metodo: 'POST', cuerpo: datos }),
   /** Vuelve a enviar uno que SUNAT aún no respondió */
   enviar: (id: number) => api<Comprobante>(`/api/facturacion/comprobantes/${id}/enviar`, { metodo: 'POST' }),
   /** Emite y envía la nota de crédito que la anula por el total */

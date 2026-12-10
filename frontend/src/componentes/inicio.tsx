@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import type { ClienteTop, DetallesResumen, ProductoVendido, Resumen } from '../api/tipos'
 import { useAvisos } from '../avisos-contexto'
 import { useEstadoRecordado } from '../hooks'
+import { nombreEnLista } from '../util/clientes'
 import { dineroVisible, fechaDia, rangoFechas, unir } from '../util/formato'
 import { Tarjeta, Vacio } from './basicos'
 import { Medalla } from './dominio'
@@ -142,22 +143,26 @@ export function DetallesDelPeriodo({ datos, oculto }: { datos: DetallesResumen; 
             <Vacio>Todos los clientes compraron en los últimos {datos.diasInactivo} días.</Vacio>
           ) : (
             <ul className="mt-2 divide-y divide-slate-100">
-              {datos.clientesInactivos.map((c) => (
-                <li key={c.clienteId}>
-                  <Link to={`/clientes/${c.clienteId}`} className="flex items-start justify-between gap-3 py-2">
-                    <span className="min-w-0">
-                      <span className="block font-medium leading-snug">{c.nombre}</span>
-                      <span className="block text-sm text-slate-500">
-                        Último pedido {fechaDia(c.ultimoPedido)} · hace {c.diasSinComprar} días
+              {datos.clientesInactivos.map((c) => {
+                const { nombre, detalle } = nombreEnLista(c)
+                return (
+                  <li key={c.clienteId}>
+                    <Link to={`/clientes/${c.clienteId}`} className="flex items-start justify-between gap-3 py-2">
+                      <span className="min-w-0">
+                        <span className="block font-medium leading-snug">{nombre}</span>
+                        {detalle && <span className="block text-sm leading-snug text-slate-500">{detalle}</span>}
+                        <span className="block text-sm text-slate-500">
+                          Último pedido {fechaDia(c.ultimoPedido)} · hace {c.diasSinComprar} días
+                        </span>
                       </span>
-                    </span>
-                    <span className="shrink-0 text-right text-sm text-slate-600">
-                      <span className="block font-semibold tabular-nums text-slate-900">{monto(c.totalHistorico)}</span>
-                      en total
-                    </span>
-                  </Link>
-                </li>
-              ))}
+                      <span className="shrink-0 text-right text-sm text-slate-600">
+                        <span className="block font-semibold tabular-nums text-slate-900">{monto(c.totalHistorico)}</span>
+                        en total
+                      </span>
+                    </Link>
+                  </li>
+                )
+              })}
             </ul>
           )}
         </Tarjeta>
@@ -367,26 +372,29 @@ function MejoresClientes({ clientes, oculto }: { clientes: ClienteTop[]; oculto:
       ) : (
         <>
           <ol className="mt-2 divide-y divide-slate-100">
-            {visibles.map((c, i) => (
-              <li key={c.clienteId}>
-                <Link to={`/clientes/${c.clienteId}`} className="flex items-start gap-3 py-2">
-                  <span className="w-5 shrink-0 text-slate-400">{i + 1}</span>
-                  <span className="w-7 shrink-0 text-center">
-                    <Medalla medalla={c.medalla} dormido={c.dormido} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium leading-snug">{c.nombre}</span>
-                    <span className="block text-sm text-slate-500">
-                      {c.pedidos} {c.pedidos === 1 ? 'pedido' : 'pedidos'}
+            {visibles.map((c, i) => {
+              const { nombre, detalle } = nombreEnLista(c)
+              return (
+                <li key={c.clienteId}>
+                  <Link to={`/clientes/${c.clienteId}`} className="flex items-start gap-3 py-2">
+                    <span className="w-5 shrink-0 text-slate-400">{i + 1}</span>
+                    <span className="w-7 shrink-0 text-center">
+                      <Medalla medalla={c.medalla} dormido={c.dormido} />
                     </span>
-                  </span>
-                  <span className="shrink-0 text-right">
-                    <span className="block font-semibold tabular-nums">{dineroVisible(c.ventas, oculto)}</span>
-                    <TextoGanancia ganancia={c.ganancia} margen={c.margen} oculto={oculto} />
-                  </span>
-                </Link>
-              </li>
-            ))}
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium leading-snug">{nombre}</span>
+                      <span className="block text-sm leading-snug text-slate-500">
+                        {unir(' · ', detalle, `${c.pedidos} ${c.pedidos === 1 ? 'pedido' : 'pedidos'}`)}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block font-semibold tabular-nums">{dineroVisible(c.ventas, oculto)}</span>
+                      <TextoGanancia ganancia={c.ganancia} margen={c.margen} oculto={oculto} />
+                    </span>
+                  </Link>
+                </li>
+              )
+            })}
           </ol>
           {clientes.length > PRIMEROS && (
             <button type="button" onClick={() => setTodos(!todos)} className="mt-1 min-h-10 px-1 text-sm font-semibold text-marca">

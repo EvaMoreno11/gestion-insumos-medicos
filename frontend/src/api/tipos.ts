@@ -90,7 +90,12 @@ export interface DetallesResumen {
   productosMasVendidos: ProductoVendido[]
   /** Todos los que compraron en el periodo, del que más compró al que menos */
   mejoresClientes: ClienteTop[]
-  clientesInactivos: { clienteId: number; nombre: string; ultimoPedido: string; diasSinComprar: number; totalHistorico: number }[]
+  clientesInactivos: (ClienteConBotica & {
+    clienteId: number
+    ultimoPedido: string
+    diasSinComprar: number
+    totalHistorico: number
+  })[]
   diasInactivo: number
   inventario: {
     valor: number
@@ -713,9 +718,16 @@ export interface ResumenProveedores {
 
 // ------------------------------------------------------------------ ganancia por cliente
 
-export interface ClienteTop {
-  clienteId: number
+/** Lo que hace falta para mostrar a un cliente por su botica en las listas del inicio */
+export interface ClienteConBotica {
   nombre: string
+  /** El nombre de su único local, con el que lo reconocen; null si va por su nombre (varios locales o sin nombre) */
+  botica: string | null
+  locales: number
+}
+
+export interface ClienteTop extends ClienteConBotica {
+  clienteId: number
   pedidos: number
   ventas: number
   /** Ventas con costo conocido menos su costo real */
@@ -862,6 +874,16 @@ export interface LineaFactura {
   cantidad: number
   precio: number
   total: number
+}
+
+/** Lo elegido en la pantalla Facturar */
+export interface EleccionFactura {
+  tipo: TipoComprobante
+  documento: string | null
+  nombre: string | null
+  direccion: string | null
+  /** null = al contado */
+  vence: string | null
 }
 
 /** Cómo saldría la factura o boleta de un pedido, para revisarla antes de emitirla */

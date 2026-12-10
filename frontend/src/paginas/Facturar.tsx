@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { mensajeDe } from '../api/http'
-import { facturacion } from '../api/recursos'
-import type { PropuestaFactura, TipoComprobante } from '../api/tipos'
+import { facturacion, rutas } from '../api/recursos'
+import type { EleccionFactura, PropuestaFactura, TipoComprobante } from '../api/tipos'
 import { Aviso, Boton, Campo, Cargando, Etiqueta, Tarjeta } from '../componentes/basicos'
 import { Pantalla } from '../componentes/Pantalla'
+import { useVisorPdf } from '../componentes/useVisorPdf'
 import { dinero, fechaDia, hoyLocal, sumarDias } from '../util/formato'
 
 /** Productos que se ven sin tocar "y N productos más". */
@@ -26,6 +27,8 @@ export default function Facturar() {
   const [todos, setTodos] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  const [preparando, setPreparando] = useState(false)
+  const visorPdf = useVisorPdf()
 
   useEffect(() => {
     let vigente = true
@@ -66,6 +69,31 @@ export default function Facturar() {
   const lineas = todos ? propuesta.lineas : propuesta.lineas.slice(0, A_LA_VISTA)
   const ocultas = propuesta.lineas.length - lineas.length
 
+  const eleccion = (): EleccionFactura => ({
+    tipo,
+    documento: documento.trim() || null,
+    nombre: nombre.trim() || null,
+    direccion: direccion.trim() || null,
+    vence: factura && credito ? vence : null,
+  })
+
+  async function verVistaPrevia() {
+    if (!propuesta) {
+      return
+    }
+    setPreparando(true)
+    setError(null)
+    try {
+      await visorPdf.abrir(rutas.vistaPrevia(id, eleccion()), `vista-previa-${propuesta.nota}.pdf`, 'Vista previa', {
+        esperar: true,
+      })
+    } catch (e) {
+      setError(mensajeDe(e))
+    } finally {
+      setPreparando(false)
+    }
+  }
+
   async function emitir() {
     if (!propuesta) {
       return
@@ -79,14 +107,7 @@ export default function Facturar() {
     setOcupado(true)
     setError(null)
     try {
-      await facturacion.emitir(id, {
-        tipo,
-        documento: documento.trim() || null,
-        nombre: nombre.trim() || null,
-        direccion: direccion.trim() || null,
-        vence: factura && credito ? vence : null,
-        total: propuesta.total,
-      })
+      await facturacion.emitir(id, { ...eleccion(), total: propuesta.total })
       navegar(volver, { replace: true })
     } catch (e) {
       setError(mensajeDe(e))
@@ -112,7 +133,16 @@ export default function Facturar() {
             <span className="text-lg font-semibold">Total</span>
             <span className="text-2xl font-bold leading-none">{dinero(propuesta.total)}</span>
           </div>
-          <Boton ancho className="mt-3" disabled={ocupado} onClick={() => void emitir()}>
+          <Boton
+            variante="secundario"
+            ancho
+            className="mt-3"
+            disabled={ocupado || preparando}
+            onClick={() => void verVistaPrevia()}
+          >
+            {preparando ? 'Preparando vista previa…' : 'Ver vista previa'}
+          </Boton>
+          <Boton ancho className="mt-2" disabled={ocupado} onClick={() => void emitir()}>
             {ocupado ? 'Enviando a SUNAT…' : `Emitir ${nombreDoc}`}
           </Boton>
         </div>
@@ -225,7 +255,7 @@ export default function Facturar() {
                 </p>
                 <div className="flex justify-between text-sm text-slate-600">
                   <span>
-                    {l.cantidad} × {l.precio.toFixed(2)}
+                    {l.cantidad} {l.unidad} × {l.precio.toFixed(2)}
                   </span>
                   <span>{l.total.toFixed(2)}</span>
                 </div>
@@ -239,6 +269,7 @@ export default function Facturar() {
           )}
         </Tarjeta>
       </div>
+      {visorPdf.visor}
     </Pantalla>
   )
 }
