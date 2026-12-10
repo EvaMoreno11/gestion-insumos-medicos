@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,16 +34,18 @@ import com.google.zxing.qrcode.QRCodeWriter;
 
 /**
  * Dibuja la factura, boleta o nota de crédito en PDF (A4), con el mismo estilo que la nota de pedido. La nota de
- * crédito dice qué comprobante anula y por qué, y no lleva cuotas ni cuentas bancarias.
+ * crédito dice qué comprobante anula y por qué, y no lleva cuotas ni cuentas bancarias. La vista previa es igual, pero
+ * sin número, QR ni firma, y dice arriba que todavía no se envió.
  */
 final class FacturaPdf {
 
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    // N° | Descripción | Unidad | Cant. | Precio | Total
-    private static final float[] ANCHOS = { 22f, 315f, 56f, 36f, 50f, 60f };
-    private static final String[] TITULOS = { "N°", "DESCRIPCIÓN", "UNIDAD", "CANT.", "PRECIO\n(inc. IGV)",
-            "TOTAL\n(inc. IGV)" };
+    // N° | Descripción | Unidad | Cant. | Precio sin IGV | Precio | Total
+    private static final float[] ANCHOS = { 22f, 270f, 52f, 34f, 50f, 50f, 61f };
+    private static final String[] TITULOS = { "N°", "DESCRIPCIÓN", "UNIDAD", "CANT.", "PRECIO\n(sin IGV)",
+            "PRECIO\n(inc. IGV)", "TOTAL\n(inc. IGV)" };
+    static final String VISTA_PREVIA = "VISTA PREVIA - TODAVÍA NO SE ENVIÓ A SUNAT";
     private static final float QR = 85f; // 3 cm
     private static final float BANCO_ANCHO = 72f;
     private static final float BANCO_ALTO = 18f;
@@ -60,22 +63,34 @@ final class FacturaPdf {
      */
     static byte[] generar(Comprobantes.Guardado comprobante, Configuracion conf, String telefono, byte[] logo,
             List<CuentaImpresa> cuentas, String consulta) {
+        return generar(comprobante, conf, telefono, logo, cuentas, consulta, false);
+    }
+
+    /** Cómo saldrá una factura o boleta que todavía no se emite: sin número, QR ni firma. */
+    static byte[] vistaPrevia(Comprobantes.Guardado comprobante, Configuracion conf, String telefono, byte[] logo,
+            List<CuentaImpresa> cuentas) {
+        return generar(comprobante, conf, telefono, logo, cuentas, null, true);
+    }
+
+    private static byte[] generar(Comprobantes.Guardado comprobante, Configuracion conf, String telefono, byte[] logo,
+            List<CuentaImpresa> cuentas, String consulta, boolean previa) {
         DatosComprobante d = comprobante.datos();
-        return HojasPdf.generar(encabezado(comprobante, conf, telefono, logo), d.lineas().size(),
+        return HojasPdf.generar(encabezado(comprobante, conf, telefono, logo, previa), d.lineas().size(),
                 (desde, hasta) -> tabla(d.lineas(), desde, hasta),
-                cierre(d, comprobante.hash(), d.referencia() == null ? cuentas : List.of(), consulta));
+                cierre(d, previa ? null : comprobante.hash(), d.referencia() == null ? cuentas : List.of(), consulta));
     }
 
     // ------------------------------------------------------------------ encabezado
 
     private static List<PdfPTable> encabezado(Comprobantes.Guardado comprobante, Configuracion conf, String telefono,
-            byte[] logo) {
+            byte[] logo, boolean previa) {
         DatosComprobante d = comprobante.datos();
         String documento = d.receptor().documento();
         PdfPTable negocio = EstiloPdf.encabezado(logo, d.emisor().nombreComercial(),
                 List.of(new Dato("De: ", d.emisor().razonSocial()), new Dato("", conf.descripcion()),
                         new Dato("", d.emisor().direccion()), new Dato("Tel. ", telefono), new Dato("", conf.correo())),
-                "RUC " + d.emisor().ruc() + "\n" + d.tipo().titulo() + "\n" + d.codigo());
+                "RUC " + d.emisor().ruc() + "\n" + d.tipo().titulo() + "\n"
+                        + (previa ? d.serie() + " - N.º al emitir" : d.codigo()));
         Referencia anula = d.referencia();
         Dato documentoDelCliente = new Dato(
                 DocumentoIdentidad.RUC.equals(DocumentoIdentidad.tipo(documento)) ? "RUC" : "DNI", documento);
@@ -99,15 +114,23 @@ final class FacturaPdf {
                                 new Dato("Emitida el", anula.fecha().format(FECHA)),
                                 new Dato("Nota de pedido", comprobante.nota())),
                         78);
-        return comprobante.ambiente() == Ambiente.PRODUCCION ? List.of(negocio, cliente)
-                : List.of(prueba(), negocio, cliente);
+        List<PdfPTable> partes = new ArrayList<>();
+        if (previa) {
+            partes.add(aviso(VISTA_PREVIA));
+        }
+        if (comprobante.ambiente() != Ambiente.PRODUCCION) {
+            partes.add(aviso("PRUEBA - SIN VALOR LEGAL"));
+        }
+        partes.add(negocio);
+        partes.add(cliente);
+        return partes;
     }
 
-    /** Para que nadie la confunda con una de verdad. */
-    private static PdfPTable prueba() {
+    /** Arriba de todo, para que nadie la confunda con una de verdad. */
+    private static PdfPTable aviso(String texto) {
         PdfPTable tabla = new PdfPTable(1);
         tabla.setWidthPercentage(100);
-        tabla.addCell(EstiloPdf.celda("PRUEBA - SIN VALOR LEGAL", EstiloPdf.TOTAL, Element.ALIGN_CENTER));
+        tabla.addCell(EstiloPdf.celda(texto, EstiloPdf.TOTAL, Element.ALIGN_CENTER));
         tabla.setSpacingAfter(6);
         return tabla;
     }
@@ -122,6 +145,7 @@ final class FacturaPdf {
             celda(tabla, l.descripcion(), Element.ALIGN_LEFT);
             celda(tabla, l.unidad(), Element.ALIGN_CENTER);
             celda(tabla, String.valueOf(l.cantidad()), Element.ALIGN_CENTER);
+            celda(tabla, dinero(DesgloseIgv.valorUnitario(l.precio())), Element.ALIGN_RIGHT);
             celda(tabla, dinero(l.precio()), Element.ALIGN_RIGHT);
             celda(tabla, dinero(l.total()), Element.ALIGN_RIGHT);
         }
@@ -134,7 +158,11 @@ final class FacturaPdf {
 
     // ------------------------------------------------------------------ final
 
-    /** El total en letras, el QR con los totales y, abajo, la cuota y las cuentas bancarias. */
+    /**
+     * El total en letras, el QR con los totales y, abajo, la cuota y las cuentas bancarias.
+     *
+     * @param hash null en la vista previa: todavía no está firmada
+     */
     private static PdfPTable cierre(DatosComprobante d, String hash, List<CuentaImpresa> cuentas, String consulta) {
         PdfPTable cierre = new PdfPTable(1);
         cierre.setWidthPercentage(100);
@@ -145,12 +173,14 @@ final class FacturaPdf {
         cierre.addCell(letras);
 
         PdfPTable qrYTotales = new PdfPTable(new float[] { QR + 10, 539 - QR - 10 - 187, 187 });
-        PdfPCell qr = new PdfPCell(EstiloPdf.imagen(qr(d, hash), QR, QR), false);
+        PdfPCell qr = hash == null ? new PdfPCell() : new PdfPCell(EstiloPdf.imagen(qr(d, hash), QR, QR), false);
         qr.setBorder(Rectangle.NO_BORDER);
         qr.setPadding(0);
         qrYTotales.addCell(qr);
-        qrYTotales.addCell(EstiloPdf.celda("Representación impresa de la " + d.tipo().titulo().toLowerCase() + "."
-                + (consulta == null ? "" : "\nConsúltala en: " + consulta) + "\nCódigo de la firma: " + hash,
+        qrYTotales.addCell(EstiloPdf.celda(hash == null
+                ? "Vista previa: el número, el código QR y la firma salen al emitir."
+                : "Representación impresa de la " + d.tipo().titulo().toLowerCase() + "."
+                        + (consulta == null ? "" : "\nConsúltala en: " + consulta) + "\nCódigo de la firma: " + hash,
                 EstiloPdf.CELDA_CHICA, Element.ALIGN_LEFT));
         qrYTotales.addCell(suelta(totales(d)));
         cierre.addCell(sinBorde(qrYTotales, 0));

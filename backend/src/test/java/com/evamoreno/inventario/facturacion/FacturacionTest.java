@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -39,6 +40,7 @@ import org.openpdf.text.pdf.PdfName;
 import org.openpdf.text.pdf.PdfReader;
 import org.openpdf.text.pdf.parser.PdfTextExtractor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockMultipartFile;
@@ -214,7 +216,8 @@ class FacturacionTest extends IntegracionTest {
             assertThat(new PdfTextExtractor(lector).getTextFromPage(1)).contains("PRUEBA - SIN VALOR LEGAL",
                     "RUC 20000000001", "FACTURA ELECTRÓNICA", "F002-000001", "Venta de insumos de ejemplo",
                     "demo@ejemplo.com", "BOTICA EL EJEMPLO S.A.C.", "LOTE: L2 VCTO: 02/2029", "Crédito", "15/07/2026",
-                    "OCHENTA Y OCHO CON 00/100 SOLES", "74.58", "13.42");
+                    "OCHENTA Y OCHO CON 00/100 SOLES", "74.58", "13.42",
+                    "(sin IGV)", "9.32"); // cada guante, 11.00 con IGV
         }
         mockMvc.perform(get("/api/pedidos/{id}", pedido))
                 .andExpect(jsonPath("$.facturacion.comprobante.numero").value("F002-000001"))
@@ -257,6 +260,50 @@ class FacturacionTest extends IntegracionTest {
     void unClienteConDniVaConBoleta() throws Exception {
         mockMvc.perform(get(URL + "/pedidos/{id}", despachado(cliente("12345678"), "NOTA", "118")))
                 .andExpect(jsonPath("$.tipo").value("BOLETA"));
+    }
+
+    // ------------------------------------------------------------------ vista previa
+
+    private ResultActions vistaPrevia(Long pedido, String... parametros) throws Exception {
+        var pedir = get(URL + "/pedidos/{id}/vista-previa", pedido);
+        for (int i = 0; i < parametros.length; i += 2) {
+            pedir.param(parametros[i], parametros[i + 1]);
+        }
+        return mockMvc.perform(pedir);
+    }
+
+    @Test
+    void laVistaPreviaSaleComoLaFacturaSinGuardarNiGastarNumero() throws Exception {
+        Long cliente = cliente(null);
+        Long pedido = despachado(cliente, "NOTA", "118");
+
+        byte[] pdf = vistaPrevia(pedido, "tipo", "FACTURA", "documento", RUC_CLIENTE, "nombre",
+                "BOTICA EL EJEMPLO S.A.C.", "direccion", "Av. Central 789", "vence", "2026-07-15")
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(texto(pdf)).contains("VISTA PREVIA - TODAVÍA NO SE ENVIÓ A SUNAT", "PRUEBA - SIN VALOR LEGAL",
+                "F002 - N.º al emitir", "BOTICA EL EJEMPLO S.A.C.", RUC_CLIENTE, "Av. Central 789", "Crédito",
+                "15/07/2026", "Gasa", "(sin IGV)", "100.00", "118.00", "el número, el código QR y la firma salen al emitir")
+                .doesNotContain("F002-000001", "Código de la firma");
+
+        assertThat(SUNAT.recibidos).isEmpty();
+        assertThat(jdbc.sql("SELECT count(*) FROM comprobante").query(Long.class).single()).isZero();
+        mockMvc.perform(get("/api/clientes/{id}", cliente)).andExpect(jsonPath("$.rucDni").value(nullValue()));
+        factura(pedido).andExpect(jsonPath("$.numero").value("F002-000001"));
+        vistaPrevia(pedido, "tipo", "FACTURA", "documento", RUC_CLIENTE).andExpect(status().isConflict());
+    }
+
+    @Test
+    void laVistaPreviaAvisaLoQueFaltaComoAlEmitir() throws Exception {
+        Long pedido = despachadoDe118();
+        vistaPrevia(pedido, "tipo", "FACTURA").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail", containsString("hace falta el RUC")));
+        vistaPrevia(pedido, "tipo", "BOLETA", "documento", "1234").andExpect(status().isBadRequest());
+        vistaPrevia(pedido, "tipo", "NOTA_CREDITO").andExpect(status().isBadRequest());
+        vistaPrevia(pedido).andExpect(status().isBadRequest());
+        vistaPrevia(pedido, "tipo", "BOLETA").andExpect(status().isOk()); // a un cliente sin documento
     }
 
     // ------------------------------------------------------------------ lo que no se puede

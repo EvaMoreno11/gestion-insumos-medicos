@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -39,6 +40,7 @@ import com.evamoreno.inventario.facturacion.FacturacionDto.EmitirRequest;
 import com.evamoreno.inventario.facturacion.FacturacionDto.EnLista;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Listado;
 import com.evamoreno.inventario.facturacion.FacturacionDto.Propuesta;
+import com.evamoreno.inventario.facturacion.FacturacionDto.VistaPreviaRequest;
 import com.evamoreno.inventario.negocio.LogoService;
 import com.evamoreno.inventario.negocio.NegocioDto;
 import com.evamoreno.inventario.negocio.NegocioService;
@@ -121,13 +123,49 @@ class FacturacionService {
         return comprobantes.resumen(id);
     }
 
+    /**
+     * Cómo saldría la factura o boleta con lo elegido en la pantalla, en PDF y con "VISTA PREVIA": no se guarda, no
+     * usa número ni se envía a SUNAT. Revisa lo mismo que al emitir, para avisar antes lo que falta.
+     */
+    Pdf vistaPrevia(Long pedidoId, VistaPreviaRequest r) {
+        exigirEncendida();
+        exigirFacturaOBoleta(r.tipo());
+        Impresion impresion = impresion();
+        Comprobantes.Guardado previa = transaccion.execute(t -> {
+            comprobantes.exigirSinFacturar(pedidoId);
+            VentaFacturable venta = pedidos.ventaFacturable(pedidoId);
+            DatosComprobante datos = armar(venta, impresion.conf(), r.comoEmision(), clock.instant(), serie -> 0);
+            return new Comprobantes.Guardado(datos, null, sunat.ambiente(), null, venta.numero(), null, null);
+        });
+        return new Pdf("vista-previa-" + previa.nota() + ".pdf", impresion.vistaPrevia(previa));
+    }
+
     private Long guardar(Long pedidoId, EmitirRequest r, FirmaDigital firma) {
-        if (r.tipo() == TipoComprobante.NOTA_CREDITO) {
-            throw new SolicitudInvalidaException("Elige factura o boleta");
-        }
+        exigirFacturaOBoleta(r.tipo());
         comprobantes.exigirSinFacturar(pedidoId);
         VentaFacturable venta = pedidos.ventaFacturable(pedidoId);
-        Configuracion conf = configuracion.bloquear();
+        Instant ahora = clock.instant();
+        DatosComprobante datos = armar(venta, configuracion.bloquear(), r, ahora, comprobantes::siguienteNumero);
+        Document xml = ComprobanteXml.generar(datos);
+        String hash = firma.firmar(xml);
+        recordar(venta.cliente(), datos.receptor());
+        return comprobantes.guardar(pedidoId, datos, ahora, hash, Xml.escribir(xml));
+    }
+
+    private static void exigirFacturaOBoleta(TipoComprobante tipo) {
+        if (tipo == TipoComprobante.NOTA_CREDITO) {
+            throw new SolicitudInvalidaException("Elige factura o boleta");
+        }
+    }
+
+    /**
+     * La factura o boleta de la venta con lo elegido en la pantalla, revisada como la pide SUNAT.
+     *
+     * @param r      si trae el total que se revisó y el pedido cambió desde entonces, no se arma
+     * @param numero el siguiente de la serie (en la vista previa, 0: todavía no tiene)
+     */
+    private DatosComprobante armar(VentaFacturable venta, Configuracion conf, EmitirRequest r, Instant ahora,
+            ToIntFunction<String> numero) {
         if (conf.ruc() == null) {
             throw new ConflictoException("Primero completa los datos de Facturación en Configuración");
         }
@@ -135,10 +173,9 @@ class FacturacionService {
         List<BigDecimal> totales = sinIgv.stream().map(Linea::total).toList();
         DesgloseIgv igv = DesgloseIgv.de(totales);
         BigDecimal total = igv.gravada().add(igv.igv());
-        if (total.compareTo(r.total()) != 0) {
+        if (r.total() != null && total.compareTo(r.total()) != 0) {
             throw new ConflictoException("El pedido cambió mientras lo revisabas: vuelve a entrar a Facturar");
         }
-        Instant ahora = clock.instant();
         LocalDateTime fecha = LocalDateTime.ofInstant(ahora, clock.getZone());
         Receptor receptor = receptor(r, total, conf.ruc());
         LocalDate vence = r.tipo() == TipoComprobante.FACTURA ? r.vence() : null;
@@ -152,15 +189,10 @@ class FacturacionService {
             Linea l = sinIgv.get(i);
             lineas.add(new Linea(l.descripcion(), l.unidad(), l.cantidad(), l.precio(), igv.valores().get(i), l.total()));
         }
-        DatosComprobante datos = new DatosComprobante(r.tipo(), serie, comprobantes.siguienteNumero(serie),
-                fecha.toLocalDate(), fecha.toLocalTime(), vence,
+        return new DatosComprobante(r.tipo(), serie, numero.applyAsInt(serie), fecha.toLocalDate(),
+                fecha.toLocalTime(), vence,
                 new Emisor(conf.ruc(), conf.razonSocial(), datosDelNegocio.nombre(), datosDelNegocio.direccion()),
                 receptor, lineas, igv.gravada(), igv.igv(), total);
-
-        Document xml = ComprobanteXml.generar(datos);
-        String hash = firma.firmar(xml);
-        recordar(venta.cliente(), receptor);
-        return comprobantes.guardar(pedidoId, datos, ahora, hash, Xml.escribir(xml));
     }
 
     private static Receptor receptor(EmitirRequest r, BigDecimal total, String rucDelNegocio) {
@@ -329,6 +361,10 @@ class FacturacionService {
 
         byte[] pdf(Comprobantes.Guardado c) {
             return FacturaPdf.generar(c, conf, telefono, logo, cuentas, consulta);
+        }
+
+        byte[] vistaPrevia(Comprobantes.Guardado c) {
+            return FacturaPdf.vistaPrevia(c, conf, telefono, logo, cuentas);
         }
     }
 
