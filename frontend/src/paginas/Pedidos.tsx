@@ -198,6 +198,8 @@ function TarjetaPedido({
           ) : (
             p.cantidadItems > 0 && <Etiqueta color="verde">Completo</Etiqueta>
           ))}
+        {p.facturacion === 'ACEPTADO' && <Etiqueta color="verde">Facturado</Etiqueta>}
+        {p.facturacion === 'POR_ENVIAR' && <Etiqueta color="ambar">Por enviar a SUNAT</Etiqueta>}
       </div>
     </Link>
   )
