@@ -893,7 +893,10 @@ export interface PropuestaFactura {
   tipo: TipoComprobante
   documento: string | null
   nombre: string
+  /** La de la última factura o boleta del local del pedido; si no tiene, la del local */
   direccion: string | null
+  /** Nombre del local del pedido; null si no tiene */
+  local: string | null
   /** Hasta cuándo tiene crédito; null si paga al contado, ya pagó o el plazo ya pasó */
   vence: string | null
   plazoDias: number | null
