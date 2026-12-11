@@ -123,6 +123,17 @@ class FacturacionTest extends IntegracionTest {
         return pedido;
     }
 
+    /** Cliente sin RUC (se escribe al facturar) con esos locales, cada uno con su dirección. */
+    private Long clienteConLocales(String... locales) throws Exception {
+        List<String> json = new ArrayList<>();
+        for (String local : locales) {
+            json.add("{\"nombre\": \"%s\", \"direccion\": \"Av. Demo 1\"}".formatted(local));
+        }
+        return crear("/api/clientes", """
+                {"nombre": "Botica %d", "porcentaje": 10, "locales": [%s]}"""
+                .formatted(++clientes, String.join(", ", json)));
+    }
+
     private Long local(Long cliente, String nombre) throws Exception {
         String json = mockMvc.perform(get("/api/clientes/{id}", cliente)).andReturn().getResponse()
                 .getContentAsString();
@@ -288,6 +299,21 @@ class FacturacionTest extends IntegracionTest {
         mockMvc.perform(get(URL + "/pedidos/{id}", despachadoEn(cliente, norte, "50")))
                 .andExpect(jsonPath("$.local").value("Local Norte"))
                 .andExpect(jsonPath("$.direccion").value("Av. Central 789"));
+    }
+
+    @Test
+    void elPdfDiceElLocalSoloSiElClienteTieneVarios() throws Exception {
+        Long cadena = clienteConLocales("Local Norte", "Local Sur");
+        Long factura = numero(factura(despachadoEn(cadena, local(cadena, "Local Sur"), "118")), "$.id");
+        assertThat(texto(pdf(factura))).contains("Local Sur").doesNotContain("Local Norte");
+        Long nota = numero(anular(factura, "Devolución").andExpect(status().isCreated()), "$.id");
+        assertThat(texto(pdf(nota))).contains("Local Sur");
+        assertThat(new String(Xml.escribir(SUNAT.recibidos.getFirst()), StandardCharsets.UTF_8))
+                .doesNotContain("Local Sur");
+
+        Long botica = clienteConLocales("Botica Única");
+        Long otra = numero(factura(despachadoEn(botica, local(botica, "Botica Única"), "118")), "$.id");
+        assertThat(texto(pdf(otra))).doesNotContain("Botica Única", "Local");
     }
 
     @Test

@@ -97,6 +97,7 @@ final class FacturaPdf {
         PdfPTable cliente = anula == null
                 ? EstiloPdf.datos(
                         List.of(new Dato("Cliente", d.receptor().nombre()), documentoDelCliente,
+                                new Dato("Local", d.receptor().local()),
                                 new Dato("Dirección", d.receptor().direccion())),
                         List.of(new Dato("Emisión", d.fecha().format(FECHA)),
                                 new Dato("Forma de pago", d.tipo() == TipoComprobante.BOLETA ? null
@@ -106,6 +107,7 @@ final class FacturaPdf {
                         78)
                 : EstiloPdf.datos(
                         List.of(new Dato("Cliente", d.receptor().nombre()), documentoDelCliente,
+                                new Dato("Local", d.receptor().local()),
                                 new Dato("Dirección", d.receptor().direccion()),
                                 new Dato("Motivo", "Anulación de la operación: " + anula.motivo())),
                         List.of(new Dato("Emisión", d.fecha().format(FECHA)),

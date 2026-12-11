@@ -13,11 +13,12 @@ import com.evamoreno.inventario.cliente.Cliente;
  * @param localId        el local al que se entregó
  * @param local          su nombre; null si no tiene
  * @param direccionLocal su dirección
+ * @param variosLocales  true si el cliente tiene más de un local
  * @param plazoDias      null = sin anotar; 0 = contado
  * @param vence          cuándo termina el crédito; null si no tiene
  */
 public record VentaFacturable(String numero, Cliente cliente, Long localId, String local, String direccionLocal,
-        Integer plazoDias, LocalDate vence, boolean pagada, List<Linea> lineas) {
+        boolean variosLocales, Integer plazoDias, LocalDate vence, boolean pagada, List<Linea> lineas) {
 
     /**
      * Una línea por lote, como en la nota.

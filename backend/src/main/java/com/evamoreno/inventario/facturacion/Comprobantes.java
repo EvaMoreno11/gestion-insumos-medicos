@@ -236,10 +236,10 @@ public class Comprobantes {
         Long id = jdbc.sql("""
                 INSERT INTO comprobante (pedido_id, ambiente, tipo, serie, numero, emitido_en, vence, emisor_ruc,
                     emisor_razon_social, emisor_nombre, emisor_direccion, cliente_documento, cliente_nombre,
-                    cliente_direccion, gravada, igv, total, hash, xml, modifica_id, motivo)
+                    cliente_direccion, cliente_local, gravada, igv, total, hash, xml, modifica_id, motivo)
                 VALUES (:pedido, :ambiente, :tipo, :serie, :numero, :emitidoEn, :vence, :emisorRuc, :emisorRazonSocial,
-                    :emisorNombre, :emisorDireccion, :clienteDocumento, :clienteNombre, :clienteDireccion, :gravada, :igv,
-                    :total, :hash, :xml, :modifica, :motivo)
+                    :emisorNombre, :emisorDireccion, :clienteDocumento, :clienteNombre, :clienteDireccion,
+                    :clienteLocal, :gravada, :igv, :total, :hash, :xml, :modifica, :motivo)
                 RETURNING id""")
                 .param("pedido", pedidoId).param("ambiente", sunat.ambiente().name()).param("tipo", d.tipo().name())
                 .param("serie", d.serie()).param("numero", d.numero())
@@ -247,7 +247,8 @@ public class Comprobantes {
                 .param("emisorRuc", d.emisor().ruc()).param("emisorRazonSocial", d.emisor().razonSocial())
                 .param("emisorNombre", d.emisor().nombreComercial()).param("emisorDireccion", d.emisor().direccion())
                 .param("clienteDocumento", d.receptor().documento()).param("clienteNombre", d.receptor().nombre())
-                .param("clienteDireccion", d.receptor().direccion()).param("gravada", d.gravada()).param("igv", d.igv())
+                .param("clienteDireccion", d.receptor().direccion()).param("clienteLocal", d.receptor().local())
+                .param("gravada", d.gravada()).param("igv", d.igv())
                 .param("total", d.total()).param("hash", hash).param("xml", xml).param("modifica", modifica)
                 .param("motivo", d.referencia() == null ? null : d.referencia().motivo())
                 .query(Long.class).single();
@@ -363,7 +364,7 @@ public class Comprobantes {
                             new Emisor(rs.getString("emisor_ruc"), rs.getString("emisor_razon_social"),
                                     rs.getString("emisor_nombre"), rs.getString("emisor_direccion")),
                             new Receptor(rs.getString("cliente_documento"), rs.getString("cliente_nombre"),
-                                    rs.getString("cliente_direccion")),
+                                    rs.getString("cliente_direccion"), rs.getString("cliente_local")),
                             lineas, rs.getBigDecimal("gravada"), rs.getBigDecimal("igv"), rs.getBigDecimal("total"),
                             referencia),
                             rs.getString("hash"), Ambiente.valueOf(rs.getString("ambiente")),
