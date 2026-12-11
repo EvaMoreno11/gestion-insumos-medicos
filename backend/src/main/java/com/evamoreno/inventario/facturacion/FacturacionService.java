@@ -177,7 +177,7 @@ class FacturacionService {
             throw new ConflictoException("El pedido cambió mientras lo revisabas: vuelve a entrar a Facturar");
         }
         LocalDateTime fecha = LocalDateTime.ofInstant(ahora, clock.getZone());
-        Receptor receptor = receptor(r, total, conf.ruc());
+        Receptor receptor = receptor(r, total, conf.ruc(), venta.variosLocales() ? venta.local() : null);
         LocalDate vence = r.tipo() == TipoComprobante.FACTURA ? r.vence() : null;
         if (vence != null && !vence.isAfter(fecha.toLocalDate())) {
             throw new SolicitudInvalidaException("El vencimiento del crédito debe ser después de hoy");
@@ -195,7 +195,8 @@ class FacturacionService {
                 receptor, lineas, igv.gravada(), igv.igv(), total);
     }
 
-    private static Receptor receptor(EmitirRequest r, BigDecimal total, String rucDelNegocio) {
+    /** @param local el del pedido, si el cliente tiene más de uno */
+    private static Receptor receptor(EmitirRequest r, BigDecimal total, String rucDelNegocio, String local) {
         String documento = ConfiguracionFacturacion.limpiar(r.documento());
         String nombre = ConfiguracionFacturacion.limpiar(r.nombre());
         boolean conRuc = DocumentoIdentidad.esRuc(documento);
@@ -212,7 +213,8 @@ class FacturacionService {
         if (documento != null && nombre == null) {
             throw new SolicitudInvalidaException("Falta el nombre o la razón social del cliente");
         }
-        return new Receptor(documento, nombre == null ? SIN_NOMBRE : nombre, ConfiguracionFacturacion.limpiar(r.direccion()));
+        return new Receptor(documento, nombre == null ? SIN_NOMBRE : nombre,
+                ConfiguracionFacturacion.limpiar(r.direccion()), local);
     }
 
     /** Para la próxima factura. Si se usó un documento distinto del que tiene el cliente, no se toca el suyo. */

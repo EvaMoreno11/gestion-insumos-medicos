@@ -24,8 +24,15 @@ record DatosComprobante(TipoComprobante tipo, String serie, int numero, LocalDat
     record Emisor(String ruc, String razonSocial, String nombreComercial, String direccion) {
     }
 
-    /** @param documento RUC o DNI; null = boleta a un cliente sin documento */
-    record Receptor(String documento, String nombre, String direccion) {
+    /**
+     * @param documento RUC o DNI; null = boleta a un cliente sin documento
+     * @param local     a cuál de sus locales se entregó, si tiene más de uno; solo sale en el PDF (no va a SUNAT)
+     */
+    record Receptor(String documento, String nombre, String direccion, String local) {
+
+        Receptor(String documento, String nombre, String direccion) {
+            this(documento, nombre, direccion, null);
+        }
     }
 
     /**

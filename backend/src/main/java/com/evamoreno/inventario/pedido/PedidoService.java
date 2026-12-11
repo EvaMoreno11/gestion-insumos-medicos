@@ -1004,7 +1004,8 @@ public class PedidoService {
         ClienteLocal local = pedido.getLocal();
         String nombreLocal = local.getNombre() == null || local.getNombre().isBlank() ? null : local.getNombre();
         return new VentaFacturable(pedido.getNumero(), pedido.getCliente(), local.getId(), nombreLocal,
-                local.getDireccion(), cobro.plazoDias(), cobro.vence(), cobro.saldo().signum() == 0,
+                local.getDireccion(), pedido.getCliente().getLocales().size() > 1, cobro.plazoDias(), cobro.vence(),
+                cobro.saldo().signum() == 0,
                 porLote(pedido).stream().map(f -> new VentaFacturable.Linea(f.item().getDescripcion(),
                         f.item().getPresentacion(), f.item().getMarca(),
                         f.item().esManual() ? null : f.item().getProducto().getUnidadMedida(), f.numeroLote(),
