@@ -1001,8 +1001,10 @@ public class PedidoService {
             throw new ConflictoException("Solo se facturan los pedidos despachados con nota de pedido");
         }
         CobroResponse cobro = cobro(pedido);
-        return new VentaFacturable(pedido.getNumero(), pedido.getCliente(), pedido.getLocal().getDireccion(),
-                cobro.plazoDias(), cobro.vence(), cobro.saldo().signum() == 0,
+        ClienteLocal local = pedido.getLocal();
+        String nombreLocal = local.getNombre() == null || local.getNombre().isBlank() ? null : local.getNombre();
+        return new VentaFacturable(pedido.getNumero(), pedido.getCliente(), local.getId(), nombreLocal,
+                local.getDireccion(), cobro.plazoDias(), cobro.vence(), cobro.saldo().signum() == 0,
                 porLote(pedido).stream().map(f -> new VentaFacturable.Linea(f.item().getDescripcion(),
                         f.item().getPresentacion(), f.item().getMarca(),
                         f.item().esManual() ? null : f.item().getProducto().getUnidadMedida(), f.numeroLote(),

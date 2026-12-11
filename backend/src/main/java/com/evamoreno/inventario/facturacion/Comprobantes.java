@@ -113,6 +113,23 @@ public class Comprobantes {
                 });
     }
 
+    /**
+     * La dirección que se puso en la última factura o boleta de los pedidos de ese local, para proponerla en la
+     * siguiente: así cada local de un cliente trae la suya. Los de prueba no cuentan en producción.
+     */
+    public Optional<String> ultimaDireccion(Long localId) {
+        return jdbc.sql("""
+                SELECT c.cliente_direccion
+                FROM comprobante c
+                JOIN pedido p ON p.id = c.pedido_id
+                WHERE p.cliente_local_id = :local AND c.tipo <> 'NOTA_CREDITO' AND c.cliente_direccion IS NOT NULL
+                  AND c.ambiente IN ('PRODUCCION', :ambiente)
+                ORDER BY c.emitido_en DESC, c.id DESC
+                LIMIT 1""")
+                .param("local", localId).param("ambiente", sunat.ambiente().name())
+                .query(String.class).optional();
+    }
+
     private void bloquearPedido(Long pedidoId) {
         jdbc.sql("SELECT id FROM pedido WHERE id = :pedido FOR UPDATE").param("pedido", pedidoId)
                 .query(Long.class).optional();

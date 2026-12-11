@@ -146,12 +146,14 @@ public final class FacturacionDto {
      * Lo que se propone para facturar un pedido.
      *
      * @param documento RUC o DNI del cliente; null si no lo tiene
+     * @param direccion la de la última factura o boleta del local del pedido; si no tiene, la del local
+     * @param local     nombre del local del pedido; null si no tiene
      * @param vence     hasta cuándo tiene crédito; null si paga al contado, ya pagó o el plazo ya pasó
      * @param plazoDias días de crédito del pedido, si tiene {@code vence}
      */
     public record Propuesta(Ambiente ambiente, String nota, TipoComprobante tipo, String documento, String nombre,
-            String direccion, LocalDate vence, Integer plazoDias, List<Linea> lineas, BigDecimal gravada, BigDecimal igv,
-            BigDecimal total) {
+            String direccion, String local, LocalDate vence, Integer plazoDias, List<Linea> lineas, BigDecimal gravada,
+            BigDecimal igv, BigDecimal total) {
     }
 
     // ------------------------------------------------------------------ consulta pública

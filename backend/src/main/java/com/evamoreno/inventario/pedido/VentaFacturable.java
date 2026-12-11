@@ -10,12 +10,14 @@ import com.evamoreno.inventario.cliente.Cliente;
  * Un pedido despachado, con lo que hace falta para facturarlo.
  *
  * @param numero         número de la nota
- * @param direccionLocal dirección del local al que se entregó
+ * @param localId        el local al que se entregó
+ * @param local          su nombre; null si no tiene
+ * @param direccionLocal su dirección
  * @param plazoDias      null = sin anotar; 0 = contado
  * @param vence          cuándo termina el crédito; null si no tiene
  */
-public record VentaFacturable(String numero, Cliente cliente, String direccionLocal, Integer plazoDias, LocalDate vence,
-        boolean pagada, List<Linea> lineas) {
+public record VentaFacturable(String numero, Cliente cliente, Long localId, String local, String direccionLocal,
+        Integer plazoDias, LocalDate vence, boolean pagada, List<Linea> lineas) {
 
     /**
      * Una línea por lote, como en la nota.
