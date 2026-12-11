@@ -37,6 +37,7 @@ import com.evamoreno.inventario.common.TextoBusqueda;
 import com.evamoreno.inventario.compra.RecordatorioCompra;
 import com.evamoreno.inventario.compra.RecordatoriosDeCompra;
 import com.evamoreno.inventario.facturacion.Comprobantes;
+import com.evamoreno.inventario.facturacion.EstadoComprobante;
 import com.evamoreno.inventario.negocio.LogoService;
 import com.evamoreno.inventario.negocio.NegocioDto;
 import com.evamoreno.inventario.negocio.NegocioService;
@@ -151,10 +152,12 @@ public class PedidoService {
                 .distinct().toList();
         Map<Long, String> numerosDeOrigen = new LinkedHashMap<>();
         pedidos.findAllById(origenes).forEach(o -> numerosDeOrigen.put(o.getId(), o.getNumero()));
-        Map<Long, CostoPedido> costosDespachados = costos.despachados(page.getContent().stream()
-                .filter(p -> p.getEstado() == EstadoPedido.DESPACHADO).map(Pedido::getId).toList());
+        List<Long> despachados = page.getContent().stream()
+                .filter(p -> p.getEstado() == EstadoPedido.DESPACHADO).map(Pedido::getId).toList();
+        Map<Long, CostoPedido> costosDespachados = costos.despachados(despachados);
+        Map<Long, EstadoComprobante> facturados = comprobantes.facturados(despachados);
         return Pagina.de(page, p -> resumen(p, asignado, numerosDeOrigen.get(p.getOrigenId()),
-                costoDe(p, costosDespachados)));
+                costoDe(p, costosDespachados), facturados.get(p.getId())));
     }
 
     /** Costo y ganancia: el real si se despachó, un estimado si es borrador; nada si se anuló. */
@@ -1419,14 +1422,15 @@ public class PedidoService {
         return costo.divide(BigDecimal.valueOf(unidades), 4, RoundingMode.HALF_UP);
     }
 
-    static Resumen resumen(Pedido pedido, Map<Long, Integer> asignado, String origenNumero, CostoPedido costo) {
+    static Resumen resumen(Pedido pedido, Map<Long, Integer> asignado, String origenNumero, CostoPedido costo,
+            EstadoComprobante facturacion) {
         int conFaltante = pedido.getEstado() != EstadoPedido.BORRADOR ? 0
                 : (int) pedido.getItems().stream().filter(i -> faltante(i, asignado) > 0).count();
         return new Resumen(pedido.getId(), pedido.getNumero(), pedido.getEstado(), pedido.getDocumento(),
                 pedido.getCliente().getId(), pedido.getCliente().getNombre(), pedido.getLocal().getNombre(),
                 pedido.getNota(), total(pedido), (int) pedido.getItems().stream().filter(i -> i.getCantidad() > 0).count(),
                 conFaltante, pedido.getOrigenId(),
-                origenNumero, pedido.getCreadoEn(), pedido.getDespachadoEn(), costo);
+                origenNumero, pedido.getCreadoEn(), pedido.getDespachadoEn(), costo, facturacion);
     }
 
     private static String limpiar(String texto) {

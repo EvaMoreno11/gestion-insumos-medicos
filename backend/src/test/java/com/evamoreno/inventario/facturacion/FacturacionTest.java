@@ -571,6 +571,43 @@ class FacturacionTest extends IntegracionTest {
     }
 
     @Test
+    void enLasListasDePedidosSeVeSiEstaFacturadoOPorEnviar() throws Exception {
+        Long sinFacturar = despachadoDe118();
+        Long aceptado = despachadoDe118();
+        factura(aceptado);
+        Long anulado = despachadoDe118();
+        anular(numero(factura(anulado), "$.id"), "Devolución").andExpect(status().isCreated());
+        Long rechazado = despachadoDe118();
+        SUNAT.alEnviar = SunatDeMentira.rechazado(2017, "El RUC del cliente no existe");
+        factura(rechazado);
+        Long porEnviar = despachadoDe118();
+        SUNAT.alEnviar = SunatDeMentira.caido();
+        factura(porEnviar);
+        SUNAT.alEnviar = SunatDeMentira.aceptado();
+
+        Map<Long, Object> esperado = new HashMap<>();
+        esperado.put(sinFacturar, null);
+        esperado.put(aceptado, "ACEPTADO");
+        esperado.put(anulado, null);
+        esperado.put(rechazado, null);
+        esperado.put(porEnviar, "POR_ENVIAR");
+        assertThat(facturacionEnLaLista("/api/pedidos/despachados?tamano=100", "$.lista.contenido"))
+                .containsAllEntriesOf(esperado);
+        assertThat(facturacionEnLaLista("/api/pedidos?estado=DESPACHADO&tamano=100", "$.contenido"))
+                .containsAllEntriesOf(esperado);
+    }
+
+    /** De cada pedido de la lista, su "facturacion". */
+    private Map<Long, Object> facturacionEnLaLista(String url, String ruta) throws Exception {
+        String json = mockMvc.perform(get(url)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        List<Map<String, Object>> pedidos = JsonPath.read(json, ruta);
+        Map<Long, Object> facturacion = new HashMap<>();
+        pedidos.forEach(p -> facturacion.put(((Number) p.get("id")).longValue(), p.get("facturacion")));
+        return facturacion;
+    }
+
+    @Test
     void unaBoletaSeAnulaConLaSerieDeLasBoletas() throws Exception {
         Long pedido = despachadoDe118();
         Long boleta = numero(emitir(pedido, "BOLETA", null, "118").andExpect(status().isCreated()), "$.id");

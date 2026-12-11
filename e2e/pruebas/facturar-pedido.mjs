@@ -211,12 +211,27 @@ export default async function prueba(navegador) {
     await foto('por-enviar')
     ok('si SUNAT no responde, queda "Por enviar" con su número')
 
+    // En Pedidos → Despachados, la tarjeta del pedido dice cómo va su factura
+    const nota = (await api(`/api/pedidos/${pedido.id}`)).numero
+    const enDespachados = async (etiqueta) => {
+      await p.goto(`${BASE}/pedidos?estado=DESPACHADO&buscar=${encodeURIComponent(nota)}`)
+      await p.getByRole('link', { name: new RegExp(`N° ${nota}`) }).getByText(etiqueta, { exact: true }).waitFor()
+    }
+    await enDespachados('Por enviar a SUNAT')
+    await p.screenshot({ path: path.join(DIR, 'factura-despachados-por-enviar.png') })
+    await p.goto(`${BASE}/pedidos/${pedido.id}`)
+
     await p.getByRole('button', { name: 'Enviar ahora' }).click()
     await p.getByText('Aceptada').waitFor()
     const numero = await p.getByText(/^F002-\d{6}$/).textContent()
     if (sunat.recibidos.length !== 2) throw new Error(`SUNAT debió recibirla 2 veces: ${sunat.recibidos.length}`)
     await foto('aceptada')
     ok(`al reenviarla, SUNAT la acepta: ${numero}`)
+
+    await enDespachados('Facturado')
+    await p.screenshot({ path: path.join(DIR, 'factura-despachados-facturado.png') })
+    ok('en Despachados, la tarjeta dice "Por enviar a SUNAT" y luego "Facturado"')
+    await p.goto(`${BASE}/pedidos/${pedido.id}`)
 
     await p.getByRole('button', { name: 'Ver factura' }).click()
     await p.getByRole('dialog').locator('canvas').first().waitFor()
