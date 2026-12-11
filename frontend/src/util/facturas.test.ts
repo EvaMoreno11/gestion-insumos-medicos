@@ -10,6 +10,7 @@ import {
   nombreDelPeriodo,
   nombreDelZip,
   notaNoAceptada,
+  separarNumero,
 } from './facturas'
 
 const comprobante = (estado: EstadoComprobante): Comprobante => ({
@@ -180,5 +181,20 @@ describe('consulta pública', () => {
     expect(referenciaConsultada(consultado({ tipo: 'NOTA_CREDITO', modifica: 'B002-000045' }))).toBe(
       'Anula la boleta B002-000045',
     )
+  })
+})
+
+describe('separarNumero', () => {
+  it('separa el número completo, como sale en el PDF, en serie y número sin los ceros', () => {
+    expect(separarNumero('F002-000123')).toEqual({ serie: 'F002', numero: '123' })
+    expect(separarNumero(' fc02 - 000007 ')).toEqual({ serie: 'FC02', numero: '7' })
+    expect(separarNumero('B002 45')).toEqual({ serie: 'B002', numero: '45' })
+  })
+
+  it('no separa mientras se escribe la serie ni lo que no es un comprobante', () => {
+    expect(separarNumero('F0021')).toBeNull()
+    expect(separarNumero('F002')).toBeNull()
+    expect(separarNumero('123')).toBeNull()
+    expect(separarNumero('E001-000001')).toBeNull()
   })
 })
