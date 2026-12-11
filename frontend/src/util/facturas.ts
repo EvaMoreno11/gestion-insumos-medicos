@@ -146,6 +146,18 @@ export function avisoCertificado(
 
 // ------------------------------------------------------------------ consulta pública
 
+/** Serie de factura o boleta (y de sus notas de crédito): F o B y 3 letras o números, como "F002" o "FC02". */
+export const SERIE = /^[FB][A-Z0-9]{3}$/
+
+/**
+ * Si se pegó el número completo como sale en el PDF ("F002-000123"), lo separa en serie y número (sin los ceros de
+ * adelante); si no, null. Pide el guion (o un espacio) para no separar mientras se escribe la serie.
+ */
+export function separarNumero(texto: string): { serie: string; numero: string } | null {
+  const partes = /^([FB][A-Z0-9]{3})[-\s]+0*(\d{1,8})$/.exec(texto.trim().toUpperCase())
+  return partes ? { serie: partes[1], numero: partes[2] } : null
+}
+
 /** Como sale arriba en el PDF */
 export const TITULOS: Record<TipoComprobante, string> = {
   FACTURA: 'Factura electrónica',

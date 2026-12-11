@@ -1,12 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { mensajeDe } from '../api/http'
 import { consulta } from '../api/recursos'
 import type { ComprobanteConsultado, DatosConsulta, EmisorPublico } from '../api/tipos'
 import { Aviso, Boton, Campo, Etiqueta, Tarjeta } from '../componentes/basicos'
-import { estadoConsultado, referenciaConsultada, TITULOS } from '../util/facturas'
+import { estadoConsultado, referenciaConsultada, separarNumero, SERIE, TITULOS } from '../util/facturas'
 import { dinero, fechaDia, hoyLocal } from '../util/formato'
 
-const VACIO: DatosConsulta = { numero: '', fecha: '', total: '', documento: '' }
+/** Lo que se escribe: la serie y el número van separados, como en la consulta de SUNAT. */
+interface Formulario {
+  serie: string
+  numero: string
+  fecha: string
+  total: string
+  documento: string
+}
+
+const VACIO: Formulario = { serie: '', numero: '', fecha: '', total: '', documento: '' }
 
 // Enlaces con aspecto de botón: descargan el archivo
 const BOTON = 'inline-flex min-h-12 items-center justify-center rounded-xl px-4 font-semibold md:w-56'
@@ -19,12 +28,13 @@ const DESCARGA_SECUNDARIA = `${BOTON} border border-slate-300 bg-white text-marc
  */
 export default function Consulta() {
   const [emisor, setEmisor] = useState<EmisorPublico | null>(null)
-  const [datos, setDatos] = useState<DatosConsulta>(VACIO)
+  const [datos, setDatos] = useState<Formulario>(VACIO)
   const [encontrado, setEncontrado] = useState<{ datos: DatosConsulta; comprobante: ComprobanteConsultado } | null>(
     null,
   )
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  const idAyudaNumero = useId()
 
   useEffect(() => {
     document.title = 'Consulta tu comprobante'
@@ -34,14 +44,36 @@ export default function Consulta() {
       .catch(() => setEmisor(null))
   }, [])
 
-  const cambiar = (campo: keyof DatosConsulta, valor: string) => setDatos((d) => ({ ...d, [campo]: valor }))
-  const listo = datos.numero.trim() !== '' && datos.fecha !== '' && datos.total.trim() !== ''
+  const cambiar = (campo: keyof Formulario, valor: string) => setDatos((d) => ({ ...d, [campo]: valor }))
+  const listo = datos.serie.length === 4 && datos.numero !== '' && datos.fecha !== '' && datos.total.trim() !== ''
+
+  /** Si se pegó el número completo ("F002-000123"), se reparte solo entre la serie y el número. */
+  function escribirNumero(campo: 'serie' | 'numero', texto: string) {
+    const separado = separarNumero(texto)
+    if (separado) {
+      setDatos((d) => ({ ...d, ...separado }))
+    } else if (campo === 'serie') {
+      cambiar('serie', texto.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4))
+    } else {
+      cambiar('numero', texto.replace(/\D/g, '').slice(0, 8))
+    }
+  }
 
   async function consultar() {
+    if (!SERIE.test(datos.serie)) {
+      setEncontrado(null)
+      setError('La serie empieza con F o B, por ejemplo F002')
+      return
+    }
     setOcupado(true)
     setError(null)
     try {
-      const buscados = { ...datos }
+      const buscados: DatosConsulta = {
+        numero: `${datos.serie}-${datos.numero}`,
+        fecha: datos.fecha,
+        total: datos.total,
+        documento: datos.documento,
+      }
       setEncontrado({ datos: buscados, comprobante: await consulta.buscar(buscados) })
     } catch (e) {
       setEncontrado(null)
@@ -82,16 +114,30 @@ export default function Consulta() {
         >
           <div className="grid grid-cols-2 gap-x-3 gap-y-4 md:gap-x-5">
             <div className="order-1 col-span-2 md:col-span-1">
-              <Campo
-                etiqueta="Número"
-                placeholder="F002-000123"
-                autoCapitalize="characters"
-                autoCorrect="off"
-                autoComplete="off"
-                value={datos.numero}
-                onChange={(e) => cambiar('numero', e.target.value.toUpperCase())}
-                ayuda="Factura, boleta o nota de crédito, como sale en el PDF"
-              />
+              <div className="grid grid-cols-[38%_1fr] gap-x-3">
+                <Campo
+                  etiqueta="Serie"
+                  placeholder="F002"
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  autoComplete="off"
+                  aria-describedby={idAyudaNumero}
+                  value={datos.serie}
+                  onChange={(e) => escribirNumero('serie', e.target.value)}
+                />
+                <Campo
+                  etiqueta="Número"
+                  placeholder="123"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  aria-describedby={idAyudaNumero}
+                  value={datos.numero}
+                  onChange={(e) => escribirNumero('numero', e.target.value)}
+                />
+              </div>
+              <span id={idAyudaNumero} className="mt-1 block text-sm text-slate-500">
+                En el PDF, F002-000001 es serie F002 y número 1
+              </span>
             </div>
             <div className="order-2 md:order-3">
               <Campo
