@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
+import com.evamoreno.inventario.facturacion.EstadoComprobante;
 import com.evamoreno.inventario.facturacion.FacturacionDto;
 import com.evamoreno.inventario.common.Pagina;
 
@@ -347,10 +348,15 @@ public final class PedidoDto {
             BigDecimal total, boolean esSaldo, Instant creadoEn, Instant despachadoEn) {
     }
 
-    /** @param costo costo y ganancia (uso interno); null en un pedido anulado */
+    /**
+     * @param costo       costo y ganancia (uso interno); null en un pedido anulado
+     * @param facturacion ACEPTADO o POR_ENVIAR si tiene factura o boleta válida (ni rechazada ni anulada); null si no
+     *                    se ha facturado o la facturación está apagada
+     */
     public record Resumen(Long id, String numero, EstadoPedido estado, DocumentoPedido documento, Long clienteId,
             String cliente, String local, String nota, BigDecimal total, int cantidadItems, int itemsConFaltante,
-            Long origenId, String origenNumero, Instant creadoEn, Instant despachadoEn, CostoPedido costo) {
+            Long origenId, String origenNumero, Instant creadoEn, Instant despachadoEn, CostoPedido costo,
+            EstadoComprobante facturacion) {
     }
 
     /**

@@ -21,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.evamoreno.inventario.common.Pagina;
 import com.evamoreno.inventario.common.SolicitudInvalidaException;
 import com.evamoreno.inventario.common.TextoBusqueda;
+import com.evamoreno.inventario.facturacion.Comprobantes;
+import com.evamoreno.inventario.facturacion.EstadoComprobante;
 import com.evamoreno.inventario.pedido.PedidoDto.DiaDespacho;
 import com.evamoreno.inventario.pedido.PedidoDto.Despachados;
 import com.evamoreno.inventario.pedido.PedidoDto.Resumen;
@@ -51,12 +53,15 @@ public class DespachadosService {
     private final JdbcClient jdbc;
     private final PedidoRepository pedidos;
     private final CostosDePedidos costos;
+    private final Comprobantes comprobantes;
     private final Clock clock;
 
-    public DespachadosService(JdbcClient jdbc, PedidoRepository pedidos, CostosDePedidos costos, Clock clock) {
+    public DespachadosService(JdbcClient jdbc, PedidoRepository pedidos, CostosDePedidos costos,
+            Comprobantes comprobantes, Clock clock) {
         this.jdbc = jdbc;
         this.pedidos = pedidos;
         this.costos = costos;
+        this.comprobantes = comprobantes;
         this.clock = clock;
     }
 
@@ -117,11 +122,12 @@ public class DespachadosService {
         Map<Long, String> numerosDeOrigen = new HashMap<>();
         pedidos.findAllById(origenes).forEach(o -> numerosDeOrigen.put(o.getId(), o.getNumero()));
         Map<Long, PedidoDto.CostoPedido> costosDeLaPagina = costos.despachados(ids);
+        Map<Long, EstadoComprobante> facturados = comprobantes.facturados(ids);
         List<Resumen> contenido = new ArrayList<>();
         for (Long id : ids) {
             Pedido p = porId.get(id);
             contenido.add(PedidoService.resumen(p, Map.of(), numerosDeOrigen.get(p.getOrigenId()),
-                    costosDeLaPagina.get(id)));
+                    costosDeLaPagina.get(id), facturados.get(id)));
         }
         int totalPaginas = (totalPedidos + tamanoPagina - 1) / tamanoPagina;
         return new Despachados(totalPedidos, total.setScale(2, RoundingMode.HALF_UP), dias,

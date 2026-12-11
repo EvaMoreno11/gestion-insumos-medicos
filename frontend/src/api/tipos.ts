@@ -561,6 +561,8 @@ export interface PedidoResumen {
   despachadoEn: string | null
   /** Costo y ganancia (uso interno); null si está anulado */
   costo: CostoPedido | null
+  /** Su factura o boleta válida: aceptada o por enviar a SUNAT; null si no se ha facturado */
+  facturacion: Exclude<EstadoComprobante, 'RECHAZADO'> | null
 }
 
 export interface PedidoQueEspera {
