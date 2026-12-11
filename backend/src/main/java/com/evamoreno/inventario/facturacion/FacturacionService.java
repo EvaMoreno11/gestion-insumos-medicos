@@ -102,7 +102,7 @@ class FacturacionService {
             return new Propuesta(sunat.ambiente(), venta.numero(),
                     DocumentoIdentidad.esDni(documento) ? TipoComprobante.BOLETA : TipoComprobante.FACTURA, documento,
                     cliente.getRazonSocial() != null ? cliente.getRazonSocial() : cliente.getNombre(),
-                    cliente.getRazonSocial() != null ? cliente.getDireccionFiscal() : venta.direccionLocal(),
+                    comprobantes.ultimaDireccion(venta.localId()).orElse(venta.direccionLocal()), venta.local(),
                     credito ? venta.vence() : null, credito ? venta.plazoDias() : null,
                     lineas.stream().map(l -> new FacturacionDto.Linea(l.descripcion(), l.unidad(), l.cantidad(),
                             l.precio(), l.total())).toList(),
@@ -220,7 +220,7 @@ class FacturacionService {
         String documento = receptor.documento();
         boolean esElSuyo = Objects.equals(documento, cliente.getRucDni());
         if (documento != null && (esElSuyo || cliente.getRucDni() == null && clientes.findByRucDni(documento).isEmpty())) {
-            cliente.recordarParaFacturar(documento, receptor.nombre(), receptor.direccion());
+            cliente.recordarParaFacturar(documento, receptor.nombre());
         }
     }
 

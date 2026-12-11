@@ -39,12 +39,12 @@ public class Cliente {
     @Column(name = "ruc_dni", length = 11)
     private String rucDni;
 
-    /** Como va en su factura, que puede no ser su nombre en la app. Se guardan al facturarle. */
+    /**
+     * Como va en su factura, que puede no ser su nombre en la app. Se guarda al facturarle. La dirección no: cada
+     * local trae la de su última factura (la columna direccion_fiscal ya no se usa).
+     */
     @Column(name = "razon_social", length = 200)
     private String razonSocial;
-
-    @Column(name = "direccion_fiscal", length = 200)
-    private String direccionFiscal;
 
     /** Incremento sobre el costo (15 = 15 %). Null = aún no definido. */
     @Column(precision = 5, scale = 2)
@@ -90,7 +90,6 @@ public class Cliente {
         this.nombre = nombre;
         if (!Objects.equals(this.rucDni, rucDni)) { // con otro RUC, la razón social guardada ya no es la suya
             this.razonSocial = null;
-            this.direccionFiscal = null;
         }
         this.rucDni = rucDni;
         this.porcentaje = porcentaje;
@@ -101,10 +100,9 @@ public class Cliente {
     }
 
     /** Guarda lo que se puso en su factura, para proponerlo en la siguiente. */
-    public void recordarParaFacturar(String rucDni, String razonSocial, String direccionFiscal) {
+    public void recordarParaFacturar(String rucDni, String razonSocial) {
         actualizarDatos(nombre, rucDni, porcentaje, observaciones);
         this.razonSocial = razonSocial;
-        this.direccionFiscal = direccionFiscal;
     }
 
     public static String calcularClaveUnica(String nombre) {
@@ -150,10 +148,6 @@ public class Cliente {
     /** Null si nunca se le ha facturado. */
     public String getRazonSocial() {
         return razonSocial;
-    }
-
-    public String getDireccionFiscal() {
-        return direccionFiscal;
     }
 
     public BigDecimal getPorcentaje() {

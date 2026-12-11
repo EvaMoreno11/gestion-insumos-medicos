@@ -104,12 +104,14 @@ export default async function prueba(navegador) {
     nombre: `GUANTES FACT E2E ${s}`, marca: 'MARCA E2E', categoriaId: categorias[0].id,
     presentacion: 'Caja x 100', unidadMedida: 'Caja', costo: 10,
   })
-  await api('/api/movimientos/entrada', 'POST', { productoId: guantes.id, numeroLote: `GF-${s}`, fechaVencimiento: '2029-06-30', cantidad: 20, costo: 10 })
+  await api('/api/movimientos/entrada', 'POST', { productoId: guantes.id, numeroLote: `GF-${s}`, fechaVencimiento: '2029-06-30', cantidad: 30, costo: 10 })
   const cliente = await api('/api/clientes', 'POST', {
-    nombre: `Botica Fact ${s}`, rucDni: ruc, porcentaje: 18, locales: [{ direccion: 'Av. Prueba 456' }],
+    nombre: `Botica Fact ${s}`, rucDni: ruc, porcentaje: 18,
+    locales: [{ nombre: 'Local Norte', direccion: 'Av. Prueba 456' }, { nombre: 'Local Sur', direccion: 'Av. Prueba 789' }],
   })
-  const despachado = async (documento) => {
-    const pedido = await api('/api/pedidos', 'POST', { clienteId: cliente.id, documento })
+  const [norte, sur] = ['Local Norte', 'Local Sur'].map((n) => cliente.locales.find((l) => l.nombre === n).id)
+  const despachado = async (documento, localId = norte) => {
+    const pedido = await api('/api/pedidos', 'POST', { clienteId: cliente.id, localId, documento })
     await api(`/api/pedidos/${pedido.id}/items`, 'POST', { productoId: guantes.id, cantidad: 5 })
     await api(`/api/pedidos/${pedido.id}/despachar`, 'POST', {})
     return pedido
@@ -179,11 +181,13 @@ export default async function prueba(navegador) {
     await p.getByRole('button', { name: 'Facturar', exact: true }).click()
     await p.getByRole('radio', { name: 'Factura' }).and(p.locator('[aria-checked="true"]')).waitFor()
     await p.getByText(`RUC ${ruc}`).waitFor()
+    await p.getByText('Local: Local Norte').waitFor()
+    await p.getByText('Av. Prueba 456').waitFor()
     await p.getByText(/30 días · vence el/).waitFor()
     await p.getByText(`LOTE: GF-${s} VCTO: 06/2029`).waitFor()
     await p.getByText(/^\d+ Caja × \d+\.\d{2}$/).first().waitFor()
     await foto('facturar')
-    ok('Facturar propone factura al crédito con el RUC del cliente, los lotes y la unidad de cada producto')
+    ok('Facturar propone factura al crédito con el RUC del cliente, su local y su dirección, los lotes y la unidad de cada producto')
 
     await p.getByRole('button', { name: 'Ver vista previa' }).click()
     await p.getByRole('dialog').locator('canvas').first().waitFor()
@@ -200,6 +204,7 @@ export default async function prueba(navegador) {
     ok('la vista previa avisa lo que falta, como al emitir')
 
     await p.getByLabel('Razón social').fill('BOTICA EL EJEMPLO S.A.C.')
+    await p.getByLabel('Dirección').fill('Av. Prueba 456 - Lima')
     await p.getByRole('button', { name: 'Emitir factura' }).click()
     await p.getByText('Por enviar').waitFor()
     await p.getByText('La app volverá a enviarla sola').waitFor()
@@ -355,7 +360,13 @@ export default async function prueba(navegador) {
 
     await p.goto(`${BASE}/pedidos/${(await despachado('NOTA')).id}/facturar`)
     await p.getByText('BOTICA EL EJEMPLO S.A.C.').waitFor()
-    ok('la siguiente factura del cliente ya trae su razón social')
+    await p.getByText('Av. Prueba 456 - Lima').waitFor()
+    await p.goto(`${BASE}/pedidos/${(await despachado('NOTA', sur)).id}/facturar`)
+    await p.getByText('Local: Local Sur').waitFor()
+    await p.getByText('BOTICA EL EJEMPLO S.A.C.').waitFor()
+    await p.getByText('Av. Prueba 789').waitFor()
+    await foto('facturar-otro-local')
+    ok('la siguiente factura trae la razón social del cliente y la dirección de su local: la escrita en su última factura o la del local')
 
     await p.goto(`${BASE}/pedidos/${(await despachado('SOLO_TABLA')).id}`)
     await p.getByText('Despachado el').waitFor()

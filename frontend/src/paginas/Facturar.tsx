@@ -193,7 +193,12 @@ export default function Facturar() {
                 value={nombre}
                 onChange={(e) => setNombre(e.target.value)}
               />
-              <Campo etiqueta="Dirección" value={direccion} onChange={(e) => setDireccion(e.target.value)} />
+              <Campo
+                etiqueta="Dirección"
+                ayuda={propuesta.local ? `Local: ${propuesta.local}` : undefined}
+                value={direccion}
+                onChange={(e) => setDireccion(e.target.value)}
+              />
             </div>
           ) : (
             <div>
@@ -203,6 +208,7 @@ export default function Facturar() {
                   {etiquetaDocumento} {documento}
                 </p>
               )}
+              {propuesta.local && <p className="text-sm text-slate-500">Local: {propuesta.local}</p>}
               {direccion && <p className="text-sm text-slate-500">{direccion}</p>}
             </div>
           )}

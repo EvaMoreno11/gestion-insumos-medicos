@@ -114,6 +114,22 @@ class FacturacionTest extends IntegracionTest {
         return pedido;
     }
 
+    /** Pedido despachado a ese local, de un ítem a mano de ese precio. */
+    private Long despachadoEn(Long cliente, Long local, String precio) throws Exception {
+        Long pedido = crear("/api/pedidos", """
+                {"clienteId": %d, "localId": %d, "documento": "NOTA"}""".formatted(cliente, local));
+        item(pedido, "Gasa", precio);
+        despachar(pedido);
+        return pedido;
+    }
+
+    private Long local(Long cliente, String nombre) throws Exception {
+        String json = mockMvc.perform(get("/api/clientes/{id}", cliente)).andReturn().getResponse()
+                .getContentAsString();
+        List<Number> ids = JsonPath.read(json, "$.locales[?(@.nombre == '%s')].id".formatted(nombre));
+        return ids.getFirst().longValue();
+    }
+
     private void item(Long pedido, String descripcion, String precio) throws Exception {
         postJson("/api/pedidos/" + pedido + "/items", """
                 {"descripcion": "%s", "presentacion": "Paquete x 10", "cantidad": 1, "precio": %s}"""
@@ -187,6 +203,7 @@ class FacturacionTest extends IntegracionTest {
                 .andExpect(jsonPath("$.documento").value(RUC_CLIENTE))
                 .andExpect(jsonPath("$.nombre").value("Botica 1"))
                 .andExpect(jsonPath("$.direccion").value("Av. Uno 1"))
+                .andExpect(jsonPath("$.local").value(nullValue()))
                 .andExpect(jsonPath("$.vence").value("2026-07-15"))
                 .andExpect(jsonPath("$.plazoDias").value(30))
                 .andExpect(jsonPath("$.lineas[0].descripcion")
@@ -245,6 +262,32 @@ class FacturacionTest extends IntegracionTest {
                 .andExpect(jsonPath("$.direccion").value("Av. Central 789"));
         mockMvc.perform(get("/api/clientes/{id}", cliente)).andExpect(jsonPath("$.nombre").value("Botica 1"))
                 .andExpect(jsonPath("$.rucDni").value(RUC_CLIENTE));
+    }
+
+    @Test
+    void cadaLocalDelClienteTraeLaDireccionDeSuUltimaFactura() throws Exception {
+        Long cliente = crear("/api/clientes", """
+                {"nombre": "Botica %d", "rucDni": "%s", "porcentaje": 10, "locales": [
+                 {"nombre": "Local Norte", "direccion": "Av. Norte 1"},
+                 {"nombre": "Local Sur", "direccion": "Av. Sur 2"}]}"""
+                .formatted(++clientes, RUC_CLIENTE));
+        Long norte = local(cliente, "Local Norte");
+        Long sur = local(cliente, "Local Sur");
+
+        Long alNorte = despachadoEn(cliente, norte, "118");
+        mockMvc.perform(get(URL + "/pedidos/{id}", alNorte))
+                .andExpect(jsonPath("$.local").value("Local Norte"))
+                .andExpect(jsonPath("$.direccion").value("Av. Norte 1"));
+        factura(alNorte); // con la dirección escrita a mano: "Av. Central 789"
+
+        // El otro local trae la suya, no la de la última factura del cliente; la razón social sí es del cliente
+        mockMvc.perform(get(URL + "/pedidos/{id}", despachadoEn(cliente, sur, "50")))
+                .andExpect(jsonPath("$.local").value("Local Sur"))
+                .andExpect(jsonPath("$.nombre").value("BOTICA EL EJEMPLO S.A.C."))
+                .andExpect(jsonPath("$.direccion").value("Av. Sur 2"));
+        mockMvc.perform(get(URL + "/pedidos/{id}", despachadoEn(cliente, norte, "50")))
+                .andExpect(jsonPath("$.local").value("Local Norte"))
+                .andExpect(jsonPath("$.direccion").value("Av. Central 789"));
     }
 
     @Test
