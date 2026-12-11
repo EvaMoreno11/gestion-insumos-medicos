@@ -309,8 +309,17 @@ export default async function prueba(navegador) {
     const c = await publico.newPage()
     c.setDefaultTimeout(20000)
     c.on('pageerror', (e) => errores.push(String(e)))
-    const consultar = async (n, total = datosDe(n).total) => {
-      await c.getByLabel('Número').fill(n.toLowerCase())
+    /** Como la consulta de SUNAT: la serie y el número sin los ceros; o el número completo pegado en la serie. */
+    const consultar = async (n, total = datosDe(n).total, pegado = false) => {
+      const [serie, correlativo] = n.split('-')
+      if (pegado) {
+        await c.getByLabel('Serie').fill(n.toLowerCase())
+        const separado = [await c.getByLabel('Serie').inputValue(), await c.getByLabel('Número').inputValue()]
+        if (separado.join('-') !== `${serie}-${Number(correlativo)}`) throw new Error(`no se separó: ${separado}`)
+      } else {
+        await c.getByLabel('Serie').fill(serie.toLowerCase())
+        await c.getByLabel('Número').fill(String(Number(correlativo)))
+      }
       await c.getByLabel('Fecha de emisión').fill(hoy)
       await c.getByLabel('Total (S/)').fill(String(total))
       await c.getByLabel('Tu RUC o DNI').fill(ruc)
@@ -328,16 +337,16 @@ export default async function prueba(navegador) {
     if (pdf.suggestedFilename() !== `20000000001-01-${nueva}.pdf`) throw new Error(pdf.suggestedFilename())
     const [xml] = await Promise.all([c.waitForEvent('download'), c.getByRole('link', { name: 'Descargar XML' }).click()])
     if (!fs.readFileSync(await xml.path(), 'utf8').includes(nueva)) throw new Error('el XML no es de la factura')
-    ok(`sin cuenta, el cliente consulta ${nueva} con sus 4 datos y descarga el PDF y el XML`)
+    ok(`sin cuenta, el cliente consulta ${nueva} con la serie y el número sin ceros, y descarga el PDF y el XML`)
 
     await c.getByRole('button', { name: 'Consultar otro' }).click()
-    await consultar(numero)
+    await consultar(numero, undefined, true)
     await c.getByText(`Anulada con la nota de crédito ${notaCredito}`).waitFor()
     await c.screenshot({ path: path.join(DIR, 'consulta-anulada.png'), fullPage: true })
     await c.getByRole('button', { name: 'Consultar otro' }).click()
     await consultar(nueva, datosDe(nueva).total + 1)
     await c.getByText('No encontramos un comprobante con esos datos.').waitFor()
-    ok('la anulada dice con qué nota de crédito; con un dato equivocado no dice cuál')
+    ok('pegando el número completo se separa solo; la anulada dice con qué nota de crédito; con un dato equivocado no dice cuál')
 
     await c.goto(`${BASE}/facturas`)
     await c.getByText('Inicia sesión para continuar').waitFor()
