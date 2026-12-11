@@ -82,6 +82,30 @@ public class Comprobantes {
     }
 
     /**
+     * Para las listas de pedidos: de los que tienen factura o boleta válida (ni rechazada ni anulada), si SUNAT ya la
+     * aceptó o está por enviar. Los que no están no se han facturado. Vacío si la facturación está apagada.
+     */
+    public Map<Long, EstadoComprobante> facturados(List<Long> pedidoIds) {
+        Ambiente ambiente = sunat.ambiente();
+        Map<Long, EstadoComprobante> estados = new HashMap<>();
+        if (ambiente == Ambiente.APAGADO || pedidoIds.isEmpty()) {
+            return estados;
+        }
+        jdbc.sql("""
+                SELECT pedido_id, estado
+                FROM comprobante
+                WHERE pedido_id IN (:pedidos) AND tipo <> 'NOTA_CREDITO' AND estado <> 'RECHAZADO'
+                  AND anulado_por IS NULL AND ambiente IN ('PRODUCCION', :ambiente)""")
+                .param("pedidos", pedidoIds).param("ambiente", ambiente.name())
+                .query(rs -> {
+                    // En pruebas puede tener uno de prueba y uno real: cuenta el aceptado
+                    estados.merge(rs.getLong("pedido_id"), EstadoComprobante.valueOf(rs.getString("estado")),
+                            (uno, otro) -> uno == EstadoComprobante.ACEPTADO ? uno : otro);
+                });
+        return estados;
+    }
+
+    /**
      * Para cambiar o facturar un pedido: no debe tener una factura o boleta válida (sí una rechazada o anulada).
      * Además lo bloquea hasta que termine la transacción, para que no se facture, se anule y se corrija a la vez. Hay
      * que llamarlo antes de leer el pedido.
