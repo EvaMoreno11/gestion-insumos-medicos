@@ -134,12 +134,16 @@ public final class ResumenDto {
      * @param valor             stock vigente × costo promedio de cada lote
      * @param productosSinCosto productos con stock cuyo costo se desconoce (no suman al valor)
      * @param valorVencido      lo que costaron las unidades vencidas que siguen en el inventario
-     */
-    /**
-     * @param valorDadoDeBaja costo de lo que se dio de baja por vencido en el periodo (ya no está en el inventario)
+     * @param valorDadoDeBaja   costo de lo que se dio de baja por vencido en el periodo (ya no está en el inventario)
+     * @param sinCosto          cuáles son los productos sin costo, por nombre
      */
     public record Inventario(BigDecimal valor, long unidades, long productosSinCosto, BigDecimal valorVencido,
-            long lotesVencidos, BigDecimal valorDadoDeBaja) {
+            long lotesVencidos, BigDecimal valorDadoDeBaja, List<ProductoSinCosto> sinCosto) {
+    }
+
+    /** Producto con stock vigente en lotes sin costo. @param lotes esos lotes (null: sin número de lote) */
+    public record ProductoSinCosto(Long productoId, String nombre, String presentacion, String marca,
+            List<String> lotes) {
     }
 
     /** Producto con stock que no se vende hace tiempo. @param ultimaSalida null si nunca se vendió */

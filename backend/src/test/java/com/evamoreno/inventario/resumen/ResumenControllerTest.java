@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
@@ -311,6 +312,10 @@ class ResumenControllerTest extends IntegracionTest {
                 Timestamp.from(Instant.parse("2026-01-01T17:00:00Z")), compraVieja);
         jdbc.update("UPDATE producto SET costo = NULL WHERE id = ?", tensiometro);
         movimientos.registrarEntradaInicial(new EntradaRequest(tensiometro, null, null, 2, null, "Sin costo"));
+        movimientos.registrarEntradaInicial(
+                new EntradaRequest(tensiometro, "T2", LocalDate.of(2027, 12, 31), 1, null, "Sin costo"));
+        movimientos.registrarEntradaInicial(                           // vencido: no está en el valor
+                new EntradaRequest(tensiometro, "T-VENCIDO", LocalDate.of(2026, 5, 31), 1, null, "Sin costo"));
 
         Long botica = cliente("Botica Grande");
         Long clinica = cliente("Clínica Chica");
@@ -346,12 +351,17 @@ class ResumenControllerTest extends IntegracionTest {
                 .andExpect(jsonPath("$.clientesInactivos[0].ultimoPedido").value("2026-03-01"))
                 .andExpect(jsonPath("$.clientesInactivos[0].diasSinComprar").value(106))
                 .andExpect(jsonPath("$.clientesInactivos[0].totalHistorico").value(11.0))
-                // Vigente: 13 jeringas × 10 + 4 guantes × 20 + 10 vendas × 3 = 240 (+ 2 tensiómetros sin costo)
+                // Vigente: 13 jeringas × 10 + 4 guantes × 20 + 10 vendas × 3 = 240 (+ 3 tensiómetros sin costo)
                 .andExpect(jsonPath("$.inventario.valor").value(240.0))
-                .andExpect(jsonPath("$.inventario.unidades").value(29))
+                .andExpect(jsonPath("$.inventario.unidades").value(30))
                 .andExpect(jsonPath("$.inventario.productosSinCosto").value(1))
+                // Cuál es: el tensiómetro, en sus lotes sin vencer (primero el que vence; el sin número no tiene lote)
+                .andExpect(jsonPath("$.inventario.sinCosto", hasSize(1)))
+                .andExpect(jsonPath("$.inventario.sinCosto[0].productoId").value(tensiometro))
+                .andExpect(jsonPath("$.inventario.sinCosto[0].nombre").value("Tensiómetro"))
+                .andExpect(jsonPath("$.inventario.sinCosto[0].lotes", contains("T2", null)))
                 .andExpect(jsonPath("$.inventario.valorVencido").value(12.0))
-                .andExpect(jsonPath("$.inventario.lotesVencidos").value(1))
+                .andExpect(jsonPath("$.inventario.lotesVencidos").value(2))
                 .andExpect(jsonPath("$.diasSinMovimiento").value(90))
                 .andExpect(jsonPath("$.sinMovimiento[*].nombre", contains("Venda elástica")))
                 .andExpect(jsonPath("$.sinMovimiento[0].stock").value(10))
