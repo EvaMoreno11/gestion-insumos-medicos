@@ -176,10 +176,22 @@ export function DetallesDelPeriodo({ datos, oculto }: { datos: DetallesResumen; 
             <p className="mt-1 text-2xl font-bold">{monto(datos.inventario.valor)}</p>
             <p className="text-sm text-slate-600">{datos.inventario.unidades} unidades en stock</p>
             {datos.inventario.productosSinCosto > 0 && (
-              <p className="mt-1 text-sm text-slate-500">
-                {datos.inventario.productosSinCosto}{' '}
-                {datos.inventario.productosSinCosto === 1 ? 'producto sin costo no suma' : 'productos sin costo no suman'}.
-              </p>
+              <div className="mt-1 text-sm text-slate-500">
+                <p>
+                  {datos.inventario.productosSinCosto}{' '}
+                  {datos.inventario.productosSinCosto === 1 ? 'producto sin costo no suma:' : 'productos sin costo no suman:'}
+                </p>
+                <ul>
+                  {datos.inventario.sinCosto.map((p) => (
+                    <li key={p.productoId} className="mt-0.5 leading-snug">
+                      <Link to={`/inventario/${p.productoId}`} className="font-medium text-marca">
+                        {p.nombre}
+                      </Link>{' '}
+                      · {p.lotes.length === 1 ? 'lote' : 'lotes'} {p.lotes.map((l) => l ?? 's/n').join(', ')}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </Tarjeta>
           <Link to="/alertas?ver=vencidos" className="block">
