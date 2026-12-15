@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,6 +24,7 @@ import java.util.stream.Stream;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -289,6 +291,31 @@ public class PedidoService {
         Long primero = pedidos.primerTurno();
         if (primero != null && pedido.turnoEnLaFila() > primero) {
             pedido.pasarAlTurno(primero - 1);
+        }
+    }
+
+    /**
+     * Baja un pedido pendiente un lugar en la fila (la flecha ⬇): el que le seguía pasa antes y se queda primero con el
+     * stock que necesita. Si ya es el último, no cambia nada.
+     */
+    public void bajarUnLugar(Long id) {
+        buscar(id).exigirBorrador();
+        List<Pedido> fila = new ArrayList<>(pedidos.pendientesEnFila(null, Pageable.unpaged()).getContent());
+        int lugar = -1;
+        for (int i = 0; i < fila.size(); i++) {
+            if (fila.get(i).getId().equals(id)) {
+                lugar = i;
+            }
+        }
+        if (lugar < 0 || lugar == fila.size() - 1) {
+            return;
+        }
+        // Numera la fila de nuevo, uno tras otro desde el primer lugar, con estos dos al revés: así no hay empates. El
+        // último número no pasa del id más alto de la fila, así que los pedidos nuevos siguen entrando al final.
+        long primero = fila.getFirst().turnoEnLaFila();
+        Collections.swap(fila, lugar, lugar + 1);
+        for (int i = 0; i < fila.size(); i++) {
+            fila.get(i).pasarAlTurno(primero + i);
         }
     }
 

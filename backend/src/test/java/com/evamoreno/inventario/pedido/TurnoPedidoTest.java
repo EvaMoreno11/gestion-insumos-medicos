@@ -16,7 +16,7 @@ import com.jayway.jsonpath.JsonPath;
 
 /**
  * Fila de pedidos pendientes: por defecto el más antiguo se queda primero con el stock; con la flecha ⬆
- * (POST /api/pedidos/{id}/primero) un pedido pasa al primer lugar.
+ * (POST /api/pedidos/{id}/primero) un pedido pasa al primer lugar, y con la ⬇ (POST /api/pedidos/{id}/bajar) baja uno.
  */
 class TurnoPedidoTest extends IntegracionTest {
 
@@ -128,5 +128,43 @@ class TurnoPedidoTest extends IntegracionTest {
         mockMvc.perform(get(URL + "/{id}", c)).andExpect(jsonPath("$.items[0].faltante").value(0));
         mockMvc.perform(get(URL + "/{id}", a)).andExpect(jsonPath("$.items[0].faltante").value(3));
         pendientes().andExpect(jsonPath("$.contenido[0].id").value(saldo));
+    }
+
+    @Test
+    void conLaFlechaHaciaAbajoBajaUnLugarYElSiguienteSeQuedaConElStock() throws Exception {
+        Long alcohol = producto("Alcohol 70°");
+        entrada(alcohol, "A1", 3);
+        Long a = pedido("Botica A", alcohol, 3); // el más antiguo: separa los 3
+        Long b = pedido("Botica B", alcohol, 3);
+        Long c = pedido("Botica C", alcohol, 1);
+        mockMvc.perform(post(URL + "/{id}/primero", c)).andExpect(status().isNoContent()); // c, a, b
+
+        mockMvc.perform(post(URL + "/{id}/bajar", a)).andExpect(status().isNoContent());
+        pendientes() // a baja uno: b pasa antes y se queda con el stock
+                .andExpect(jsonPath("$.contenido[0].id").value(c))
+                .andExpect(jsonPath("$.contenido[1].id").value(b))
+                .andExpect(jsonPath("$.contenido[2].id").value(a));
+        mockMvc.perform(get(URL + "/{id}", b)).andExpect(jsonPath("$.items[0].faltante").value(1));
+        mockMvc.perform(get(URL + "/{id}", a)).andExpect(jsonPath("$.items[0].faltante").value(3));
+
+        mockMvc.perform(post(URL + "/{id}/bajar", c)).andExpect(status().isNoContent());
+        mockMvc.perform(post(URL + "/{id}/bajar", a)).andExpect(status().isNoContent()); // ya es el último
+        pendientes()
+                .andExpect(jsonPath("$.contenido[0].id").value(b))
+                .andExpect(jsonPath("$.contenido[1].id").value(c))
+                .andExpect(jsonPath("$.contenido[2].id").value(a));
+
+        // Los pedidos nuevos siguen entrando al final, y la flecha ⬆ sigue funcionando
+        Long d = pedido("Botica D", alcohol, 1);
+        mockMvc.perform(post(URL + "/{id}/primero", a)).andExpect(status().isNoContent());
+        pendientes()
+                .andExpect(jsonPath("$.contenido[0].id").value(a))
+                .andExpect(jsonPath("$.contenido[1].id").value(b))
+                .andExpect(jsonPath("$.contenido[2].id").value(c))
+                .andExpect(jsonPath("$.contenido[3].id").value(d));
+
+        postJson(URL + "/" + b + "/despachar", "").andExpect(status().isConflict()); // le falta 1: no completo
+        mockMvc.perform(post(URL + "/{id}/anular", d)).andExpect(status().isOk());
+        mockMvc.perform(post(URL + "/{id}/bajar", d)).andExpect(status().isConflict()); // ya no está pendiente
     }
 }
