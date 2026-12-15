@@ -63,7 +63,8 @@ export default function Pedidos() {
 
 /**
  * Pendientes en el orden de la fila: arriba el que se atiende primero (se queda primero con el stock), y los nuevos
- * entran al final. La flecha pasa un pedido al primer lugar. En la PC van en una sola columna, como una fila.
+ * entran al final. La flecha ⤒ pasa un pedido al primer lugar y la ⬇ lo baja un lugar. En la PC van en una sola
+ * columna, como una fila.
  */
 function Pendientes() {
   const [vuelta, setVuelta] = useState(0)
@@ -71,11 +72,11 @@ function Pendientes() {
   const [error, setError] = useState<string | null>(null)
   const lista = useCarga(() => pedidos.listar('BORRADOR'), vuelta)
 
-  async function pasarPrimero(id: number) {
+  async function mover(id: number, accion: (id: number) => Promise<void>) {
     setMoviendo(id)
     setError(null)
     try {
-      await pedidos.atenderPrimero(id)
+      await accion(id)
       setVuelta((v) => v + 1)
     } catch (e) {
       setError(mensajeDe(e))
@@ -83,6 +84,8 @@ function Pendientes() {
       setMoviendo(null)
     }
   }
+
+  const ultimo = (lista.datos?.length ?? 0) - 1
 
   return (
     <EstadoCarga cargando={lista.cargando} error={lista.error} hayDatos={lista.datos !== undefined}>
@@ -98,18 +101,25 @@ function Pendientes() {
             <TarjetaPedido
               pedido={p}
               accion={
-                i > 0 && (
-                  <button
-                    type="button"
-                    aria-label={`Atender primero: ${p.cliente}`}
-                    disabled={moviendo !== null}
-                    onClick={() => void pasarPrimero(p.id)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 text-slate-600 active:bg-slate-100 disabled:opacity-50 lg:hover:bg-slate-100"
-                  >
-                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-                      <path d="M12 19V5M5 12l7-7 7 7" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </button>
+                ultimo > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    {i > 0 && (
+                      <BotonFila
+                        etiqueta={`Atender primero: ${p.cliente}`}
+                        trazo="M5 4h14M12 20V9M6 14l6-6 6 6"
+                        disabled={moviendo !== null}
+                        onClick={() => void mover(p.id, pedidos.atenderPrimero)}
+                      />
+                    )}
+                    {i < ultimo && (
+                      <BotonFila
+                        etiqueta={`Bajar un lugar: ${p.cliente}`}
+                        trazo="M12 5v14M5 12l7 7 7-7"
+                        disabled={moviendo !== null}
+                        onClick={() => void mover(p.id, pedidos.bajarUnLugar)}
+                      />
+                    )}
+                  </div>
                 )
               }
             />
@@ -117,6 +127,33 @@ function Pendientes() {
         ))}
       </ul>
     </EstadoCarga>
+  )
+}
+
+/** Botón redondo con una flecha, para mover un pedido en la fila. */
+function BotonFila({
+  etiqueta,
+  trazo,
+  disabled,
+  onClick,
+}: {
+  etiqueta: string
+  trazo: string
+  disabled: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={etiqueta}
+      disabled={disabled}
+      onClick={onClick}
+      className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 text-slate-600 active:bg-slate-100 disabled:opacity-50 lg:hover:bg-slate-100"
+    >
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+        <path d={trazo} strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
   )
 }
 
