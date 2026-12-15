@@ -24,7 +24,7 @@
  * - el blanco de tarjetas, barras y campos (bg-white) pasa a azul oscuro. Por eso, para letras que deben seguir
  *   blancas sobre un color se usa text-blanco, no text-white;
  * - el azul de la marca se aclara para leerse sobre el fondo oscuro (los botones usan bg-marca-boton);
- * - los fondos de aviso (rojo, verde, ámbar) quedan como un tinte transparente y sus letras se aclaran.
+ * - los fondos de aviso (rojo, verde, ámbar, violeta) quedan como un tinte transparente y sus letras se aclaran.
  * El PDF y el Excel no cambian: siempre salen en blanco.
  */
 .oscuro {
@@ -65,6 +65,8 @@
   --color-amber-800: #fcd34d;
   --color-amber-900: #fde68a;
   --color-amber-950: #fef3c7;
+  --color-violet-100: rgb(139 92 246 / 0.2);
+  --color-violet-800: #c4b5fd;
 }
 
 html {

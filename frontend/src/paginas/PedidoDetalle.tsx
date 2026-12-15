@@ -789,7 +789,7 @@ function FilaItem({
           <ul className="flex flex-wrap gap-1.5">
             {item.lotes.map((l, i) => (
               <li key={i}>
-                <Etiqueta color="gris">
+                <Etiqueta color={item.variosLotes ? 'violeta' : 'gris'}>
                   {l.cantidad} · lote {l.numeroLote ?? 's/n'}
                   {l.fechaVencimiento ? ` · vence ${mesAnio(l.fechaVencimiento)}` : ''}
                 </Etiqueta>
