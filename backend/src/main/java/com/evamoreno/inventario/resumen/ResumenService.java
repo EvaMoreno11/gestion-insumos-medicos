@@ -11,6 +11,7 @@ import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -33,6 +34,7 @@ import com.evamoreno.inventario.resumen.ResumenDto.Ganancia;
 import com.evamoreno.inventario.resumen.ResumenDto.Inventario;
 import com.evamoreno.inventario.resumen.ResumenDto.Mes;
 import com.evamoreno.inventario.resumen.ResumenDto.Pendiente;
+import com.evamoreno.inventario.resumen.ResumenDto.ProductoSinCosto;
 import com.evamoreno.inventario.resumen.ResumenDto.ProductoSinMovimiento;
 import com.evamoreno.inventario.resumen.ResumenDto.ProductoVendido;
 import com.evamoreno.inventario.resumen.ResumenDto.Resumen;
@@ -348,6 +350,20 @@ public class ResumenService {
                 .param("nota", MovimientoService.NOTA_BAJA_POR_VENCIDO)
                 .query((rs, n) -> dinero(rs, "valor"))
                 .single();
+        List<ProductoSinCosto> sinCosto = jdbc.sql("""
+                SELECT p.id, p.nombre, p.presentacion, p.marca,
+                       array_agg(l.numero_lote ORDER BY l.fecha_vencimiento NULLS LAST, l.id) AS lotes
+                FROM lote l JOIN producto p ON p.id = l.producto_id
+                WHERE l.cantidad_actual > 0 AND p.activo AND l.costo_promedio IS NULL
+                  AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= :hoy)
+                GROUP BY p.id
+                ORDER BY p.nombre, p.id
+                """)
+                .param("hoy", hoy)
+                .query((rs, n) -> new ProductoSinCosto(rs.getLong("id"), rs.getString("nombre"),
+                        rs.getString("presentacion"), rs.getString("marca"),
+                        Arrays.asList((String[]) rs.getArray("lotes").getArray())))
+                .list();
         return jdbc.sql("""
                 SELECT COALESCE(SUM(l.cantidad_actual * l.costo_promedio) FILTER (WHERE l.vigente), 0) AS valor,
                        COALESCE(SUM(l.cantidad_actual) FILTER (WHERE l.vigente), 0) AS unidades,
@@ -363,7 +379,7 @@ public class ResumenService {
                 .param("hoy", hoy)
                 .query((rs, n) -> new Inventario(dinero(rs, "valor"), rs.getLong("unidades"),
                         rs.getLong("productos_sin_costo"), dinero(rs, "valor_vencido"), rs.getLong("lotes_vencidos"),
-                        dadoDeBaja))
+                        dadoDeBaja, sinCosto))
                 .single();
     }
 

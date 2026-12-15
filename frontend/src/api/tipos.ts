@@ -105,6 +105,8 @@ export interface DetallesResumen {
     lotesVencidos: number
     /** Costo de lo dado de baja por vencido en el periodo */
     valorDadoDeBaja: number
+    /** Cuáles son los productos sin costo y en qué lotes sin vencer (null: sin número de lote) */
+    sinCosto: { productoId: number; nombre: string; presentacion: string; marca: string; lotes: (string | null)[] }[]
   }
   sinMovimiento: {
     productoId: number
