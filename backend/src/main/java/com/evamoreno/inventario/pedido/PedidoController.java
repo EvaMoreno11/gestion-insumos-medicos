@@ -152,6 +152,15 @@ public class PedidoController {
         service.atenderPrimero(id);
     }
 
+    @PostMapping("/{id}/bajar")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Bajar un pedido pendiente un lugar en la fila",
+            description = "El que le seguía pasa antes y se queda primero con el stock. Si ya es el último, no cambia "
+                    + "nada.")
+    public void bajarUnLugar(@PathVariable Long id) {
+        service.bajarUnLugar(id);
+    }
+
     @PostMapping("/{id}/anular")
     @Operation(summary = "Anular un borrador (libera el stock que tenía separado)")
     public Detalle anular(@PathVariable Long id) {

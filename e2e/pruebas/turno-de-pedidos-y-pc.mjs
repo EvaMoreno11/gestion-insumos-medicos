@@ -69,12 +69,25 @@ export default async function prueba(navegador) {
   await tarjeta(`Clínica Urgente E2E${s}`).getByText('Completo').waitFor()
   await tarjeta(`Botica Cotización E2E${s}`).getByText('Faltan unidades en 1').waitFor()
   igual(await indice(`Clínica Urgente E2E${s}`), 0, 'lugar del pedido urgente')
-  igual(await tarjeta(`Clínica Urgente E2E${s}`).getByRole('button').count(), 0, 'flechas del primero')
-  igual(await tarjeta(`Botica Cotización E2E${s}`).getByRole('button').count(), 1, 'flechas de la cotización')
+  const flechas = async (cliente) => (await tarjeta(cliente).getByRole('button').evaluateAll((b) => b.map((x) => x.getAttribute('aria-label').split(':')[0]))).join(', ')
+  igual(await flechas(`Clínica Urgente E2E${s}`), 'Bajar un lugar', 'flechas del primero')
+  igual(await flechas(`Botica Cotización E2E${s}`), 'Atender primero', 'flechas del último')
   igual((await api(`/api/pedidos/${urgente.id}`)).listoParaDespachar, true, 'el urgente se puede despachar')
-  await p.screenshot({ path: path.join(DIR, 'pendientes-flecha-celular.png') })
-  ok('⬆ pasa el pedido urgente al primer lugar (sin flecha), queda "Completo" y la cotización muestra lo que le falta')
+  ok('⤒ pasa el pedido urgente al primer lugar (solo le queda ⬇), queda "Completo" y la cotización muestra lo que le falta')
   igual((await api(`/api/pedidos/${cotizacion.id}`)).items[0].faltante, 5, 'faltante de la cotización')
+
+  // ⬇ baja un lugar: con la cotización primero y el urgente segundo, la cotización baja y el urgente recupera el stock
+  await p.getByRole('button', { name: `Atender primero: Botica Cotización E2E${s}` }).click()
+  await tarjeta(`Botica Cotización E2E${s}`).getByText('Completo').waitFor()
+  igual(await indice(`Botica Cotización E2E${s}`), 0, 'lugar de la cotización')
+  igual(await indice(`Clínica Urgente E2E${s}`), 1, 'lugar del urgente')
+  await p.getByRole('button', { name: `Bajar un lugar: Botica Cotización E2E${s}` }).click()
+  await tarjeta(`Clínica Urgente E2E${s}`).getByText('Completo').waitFor()
+  await tarjeta(`Botica Cotización E2E${s}`).getByText('Faltan unidades en 1').waitFor()
+  igual(await indice(`Clínica Urgente E2E${s}`), 0, 'lugar del urgente tras ⬇')
+  igual(await indice(`Botica Cotización E2E${s}`), 1, 'lugar de la cotización tras ⬇')
+  await p.screenshot({ path: path.join(DIR, 'pendientes-flecha-celular.png') })
+  ok('⬇ baja un pedido un lugar: el que le seguía pasa antes y se queda con el stock')
 
   // ------------------------------------------------------------------ PC: una sola columna
   const pc = await (await navegador.newContext({
