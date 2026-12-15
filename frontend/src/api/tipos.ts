@@ -364,6 +364,8 @@ export interface PedidoItem {
    * que salió de sus lotes. null si se escribió a mano o no se sabe
    */
   costoUnitario: number | null
+  /** Pendiente: el producto tiene guardado más de un lote con unidades (al alistar hay que buscar cuál) */
+  variosLotes: boolean
 }
 
 export interface Pedido {

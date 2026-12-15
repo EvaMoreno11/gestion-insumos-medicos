@@ -45,6 +45,19 @@ public class StockService {
         return disponiblePorProducto(List.of(productoId)).getOrDefault(productoId, 0);
     }
 
+    /**
+     * Cuántos lotes con unidades tiene guardados cada producto, contando los vencidos (igual ocupan lugar). Los
+     * productos sin lotes con unidades no aparecen en el mapa (= 0).
+     */
+    public Map<Long, Integer> lotesGuardados(Collection<Long> productoIds) {
+        if (productoIds.isEmpty()) {
+            return Map.of();
+        }
+        return lotes.lotesConUnidades(productoIds).stream()
+                .collect(Collectors.toMap(LoteRepository.LotesProducto::getProductoId,
+                        s -> s.getLotes().intValue()));
+    }
+
     /** Lotes que se pueden despachar (con unidades y sin vencer) de cada producto, en orden FEFO. */
     public Map<Long, List<Lote>> lotesDespachables(Collection<Long> productoIds) {
         if (productoIds.isEmpty()) {

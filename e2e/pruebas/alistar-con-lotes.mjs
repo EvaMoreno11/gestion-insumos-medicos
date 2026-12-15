@@ -44,16 +44,19 @@ export default async function prueba(navegador) {
   const guante = await producto(`GUANTE ALISTAR E2E${s}`, 20)
   const jeringa = await producto(`JERINGA ALISTAR E2E${s}`, 10)
   const gasa = await producto(`GASA ALISTAR E2E${s}`, 5)
+  const venda = await producto(`VENDA ALISTAR E2E${s}`, 4)
   await entrada(guante.id, `GV${s}`, '2027-03-31', 14, 20)
   await entrada(guante.id, `GN${s}`, '2028-09-30', 50, 20)
   await entrada(jeringa.id, `JA${s}`, '2027-01-31', 20, 10)
   await entrada(jeringa.id, `JB${s}`, '2027-06-30', 10, 10)
+  await entrada(venda.id, `VE${s}`, '2027-08-31', 10, 4)
 
-  // Primero en la fila: 20 guantes, 30 jeringas y 20 gasas (no hay). Después, otro pedido con 40 guantes
+  // Primero en la fila: 20 guantes, 30 jeringas, 20 gasas (no hay) y 5 vendas. Después, otro con 40 guantes
   const primero = await api('/api/pedidos', 'POST', { clienteId: (await cliente(`Botica Alistar E2E${s}`)).id })
   await api(`/api/pedidos/${primero.id}/items`, 'POST', { productoId: guante.id, cantidad: 20 })
   await api(`/api/pedidos/${primero.id}/items`, 'POST', { productoId: jeringa.id, cantidad: 30 })
   await api(`/api/pedidos/${primero.id}/items`, 'POST', { productoId: gasa.id, cantidad: 20 })
+  await api(`/api/pedidos/${primero.id}/items`, 'POST', { productoId: venda.id, cantidad: 5 })
   const segundo = await api('/api/pedidos', 'POST', { clienteId: (await cliente(`Botica Segunda E2E${s}`)).id })
   await api(`/api/pedidos/${segundo.id}/items`, 'POST', { productoId: guante.id, cantidad: 40 })
 
@@ -66,6 +69,14 @@ export default async function prueba(navegador) {
   const gasaFila = p.locator('li', { hasText: `GASA ALISTAR E2E${s}` })
   if (await gasaFila.getByText(/· lote/).count()) throw new Error('la gasa no tiene stock: no debería tener lotes')
   ok('el pendiente muestra de qué lotes sacar: guantes 14 + 6 (primero el que vence antes), jeringas 20 + 10, gasa sin lotes')
+
+  // Violeta si el producto tiene guardado más de un lote (hay que buscarlo); gris si tiene uno solo
+  const clase = (texto) => p.getByText(texto).evaluate((e) => e.className)
+  for (const texto of [`14 · lote GV${s} · vence 03/2027`, `20 · lote JA${s} · vence 01/2027`]) {
+    if (!(await clase(texto)).includes('bg-violet-100')) throw new Error(`"${texto}" debería verse violeta`)
+  }
+  if (!(await clase(`5 · lote VE${s} · vence 08/2027`)).includes('bg-slate-200')) throw new Error('la venda debería verse gris')
+  ok('burbujas: violeta para guantes y jeringas (dos lotes guardados), gris para la venda (un solo lote)')
 
   if (await p.getByRole('button', { name: 'PDF', exact: true }).count()) throw new Error('el pendiente ya no tiene PDF')
   if (await p.getByRole('button', { name: 'Excel', exact: true }).count()) throw new Error('el pendiente ya no tiene Excel')
@@ -118,7 +129,10 @@ export default async function prueba(navegador) {
   if (salieron !== `GN${s} × 40`) throw new Error('deberían salir los lotes que se veían: ' + salieron)
   await p.getByRole('button', { name: 'PDF', exact: true }).waitFor()
   if (await p.getByRole('button', { name: 'Alistar', exact: true }).count()) throw new Error('el despachado no tiene Alistar')
-  ok(`el segundo se despacha antes (fuera de turno): salen los lotes que mostraba (${salieron}), no los del primero`)
+  if (!(await clase(`40 · lote GN${s} · vence 09/2028`)).includes('bg-slate-200')) {
+    throw new Error('en un despachado los lotes se ven grises')
+  }
+  ok(`el segundo se despacha antes (fuera de turno): salen los lotes que mostraba (${salieron}), no los del primero; ya en gris`)
 
   await p.goto(`${BASE}/pedidos/${primero.id}`)
   await p.getByText(`14 · lote GV${s} · vence 03/2027`).waitFor()

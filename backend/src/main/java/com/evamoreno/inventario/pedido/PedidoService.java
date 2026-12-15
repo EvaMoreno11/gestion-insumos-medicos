@@ -1350,10 +1350,12 @@ public class PedidoService {
         PlanDeLotes.Resultado previstos = borrador ? planDeLotes(pedido.getItems(), false) : PlanDeLotes.Resultado.VACIO;
         Map<Long, Integer> asignado = previstos.unidades();
         Map<Long, List<LoteNeto>> entregado = entregadoPorItem(pedido);
+        Map<Long, Integer> lotesGuardados = borrador ? stock.lotesGuardados(idsDeProductos(pedido.getItems()))
+                : Map.of();
 
         List<ItemResponse> items = pedido.getItems().stream()
                 .map(item -> item(item, pedido.getEstado(), asignado, entregado.getOrDefault(item.getId(), List.of()),
-                        previstos.de(item.getId()), previstos.aMano().contains(item.getId())))
+                        previstos.de(item.getId()), previstos.aMano().contains(item.getId()), lotesGuardados))
                 .toList();
         int conFaltante = (int) items.stream().filter(i -> i.faltante() != null && i.faltante() > 0).count();
         int sinPrecio = (int) items.stream().filter(i -> i.precioUnitario() == null).count();
@@ -1399,9 +1401,11 @@ public class PedidoService {
      * @param entregado de qué lotes salió (pedido despachado)
      * @param previstos de qué lotes saldría (borrador: para alistar)
      * @param lotesAMano esos lotes se eligieron a mano (borrador)
+     * @param lotesGuardados cuántos lotes con unidades tiene cada producto (borrador)
      */
     private static ItemResponse item(PedidoItem item, EstadoPedido estado, Map<Long, Integer> asignado,
-            List<LoteNeto> entregado, List<PlanFefo.Asignacion> previstos, boolean lotesAMano) {
+            List<LoteNeto> entregado, List<PlanFefo.Asignacion> previstos, boolean lotesAMano,
+            Map<Long, Integer> lotesGuardados) {
         Disponibilidad disponibilidad = null;
         Integer disponible = null;
         Integer faltante = null;
@@ -1425,7 +1429,8 @@ public class PedidoService {
                                 l.lote().getFechaVencimiento(), l.cantidad())).toList()
                         : entregado.stream().map(l -> new LoteEntregado(l.lote().getId(), l.lote().getNumeroLote(),
                                 l.lote().getFechaVencimiento(), l.cantidad())).toList(),
-                lotesAMano, costoUnitario(item, estado, entregado));
+                lotesAMano, costoUnitario(item, estado, entregado),
+                producto != null && lotesGuardados.getOrDefault(producto.getId(), 0) > 1);
     }
 
     /**

@@ -31,6 +31,22 @@ public interface LoteRepository extends JpaRepository<Lote, Long> {
             """)
     List<StockProducto> stockDisponible(Collection<Long> productoIds, LocalDate hoy);
 
+    /** Resultado de contar los lotes con unidades de un producto. */
+    interface LotesProducto {
+        Long getProductoId();
+
+        Long getLotes();
+    }
+
+    /** Cuántos lotes con unidades (vencidos o no) tiene cada producto. */
+    @Query("""
+            select l.producto.id as productoId, count(l) as lotes
+            from Lote l
+            where l.producto.id in :productoIds and l.cantidadActual > 0
+            group by l.producto.id
+            """)
+    List<LotesProducto> lotesConUnidades(Collection<Long> productoIds);
+
     /** Lotes con unidades de un producto, en orden FEFO (primero el que vence antes). */
     @Query("""
             select l from Lote l

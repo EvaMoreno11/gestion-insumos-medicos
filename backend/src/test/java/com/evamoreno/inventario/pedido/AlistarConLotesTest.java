@@ -181,6 +181,41 @@ class AlistarConLotesTest extends IntegracionTest {
                 .andExpect(jsonPath("$.items[0].lotes", hasSize(0)));
     }
 
+    @Test
+    void sabeSiElProductoTieneMasDeUnLoteGuardadoParaBuscarloAlAlistar() throws Exception {
+        Long guantes = producto("Guantes talla M", "20");
+        entrada(guantes, "G-A", HOY.plusMonths(6), 10);
+        entrada(guantes, "G-B", HOY.plusMonths(18), 10);
+        Long gasa = producto("Gasa estéril", "5");
+        entrada(gasa, "GA-1", HOY.plusMonths(12), 10);
+        entrada(gasa, "GA-V", HOY.minusMonths(1), 4);                  // vencido, pero igual está guardado
+        Long jeringas = producto("Jeringa 5 ml", "10");
+        entrada(jeringas, "J1", HOY.plusMonths(12), 10);
+        Long termometro = producto("Termómetro digital", "30");        // nunca entró
+
+        Long pedido = pedido("Botica El Sol");
+        agregar(pedido, guantes, 5);
+        agregar(pedido, gasa, 2);
+        agregar(pedido, jeringas, 2);
+        agregar(pedido, termometro, 1);
+        postJson(URL + "/" + pedido + "/items", """
+                {"descripcion": "Tensiómetro", "cantidad": 1, "precio": 80}""").andExpect(status().isOk());
+
+        mockMvc.perform(get(URL + "/{id}", pedido))
+                .andExpect(jsonPath("$.items[0].variosLotes").value(true))
+                .andExpect(jsonPath("$.items[1].variosLotes").value(true))
+                .andExpect(jsonPath("$.items[2].variosLotes").value(false))
+                .andExpect(jsonPath("$.items[3].variosLotes").value(false))
+                .andExpect(jsonPath("$.items[4].variosLotes").value(false));
+
+        // Se acaba el lote G-A: los guantes quedan en un solo lote
+        postJson("/api/movimientos/salida", """
+                {"productoId": %d, "cantidad": 10}""".formatted(guantes)).andExpect(status().isCreated());
+        mockMvc.perform(get(URL + "/{id}", pedido))
+                .andExpect(jsonPath("$.items[0].lotes[0].numeroLote").value("G-B"))
+                .andExpect(jsonPath("$.items[0].variosLotes").value(false));
+    }
+
     // ------------------------------------------------------------------ hoja para alistar y cotización
 
     /**

@@ -191,7 +191,7 @@ export function Etiqueta({
   color,
   children,
 }: {
-  color: 'verde' | 'ambar' | 'rojo' | 'gris' | 'azul'
+  color: 'verde' | 'ambar' | 'rojo' | 'gris' | 'azul' | 'violeta'
   children: ReactNode
 }) {
   const estilos = {
@@ -200,6 +200,7 @@ export function Etiqueta({
     rojo: 'bg-red-100 text-red-800',
     gris: 'bg-slate-200 text-slate-700',
     azul: 'bg-marca-claro text-marca',
+    violeta: 'bg-violet-100 text-violet-800',
   }
   return (
     <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${estilos[color]}`}>

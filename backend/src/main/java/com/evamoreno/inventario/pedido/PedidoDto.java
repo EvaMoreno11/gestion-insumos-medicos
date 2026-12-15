@@ -269,11 +269,13 @@ public final class PedidoDto {
      * @param costoUnitario uso interno (nunca en la nota): en un borrador, el costo actual del producto; en un
      *                      despachado, el costo con el que salió de sus lotes (promedio si salió de varios); null si
      *                      se escribió a mano o no se sabe
+     * @param variosLotes   pendiente: true si el producto tiene guardado más de un lote con unidades (vencidos
+     *                      incluidos), así que al alistar hay que buscar el que dicen sus lotes
      */
     public record ItemResponse(Long id, Long productoId, String codigo, String descripcion, String presentacion,
             String marca, int cantidad, BigDecimal precioUnitario, boolean precioManual, BigDecimal total,
             Disponibilidad disponibilidad, Integer disponible, Integer faltante, List<LoteEntregado> lotes,
-            boolean lotesAMano, BigDecimal costoUnitario) {
+            boolean lotesAMano, BigDecimal costoUnitario, boolean variosLotes) {
     }
 
     /** De qué lotes sale un ítem pendiente, elegido a mano: deben sumar lo que le toca en la fila. */
