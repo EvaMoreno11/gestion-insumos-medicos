@@ -1,5 +1,6 @@
 package com.evamoreno.inventario.pedido;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -98,6 +99,30 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
             group by i.producto.id
             """)
     List<PedidoDeProducto> pedidoEnBorradores(Collection<Long> productoIds);
+
+    /** En cuántos pedidos despachados salió un producto y cuántas unidades. */
+    interface VentaDeProducto {
+        Long getProductoId();
+
+        Long getPedidos();
+
+        Long getUnidades();
+    }
+
+    /**
+     * Lo vendido de esos productos desde un momento. Un pedido y su saldo cuentan como un solo pedido, y lo que se
+     * quitó al corregir (queda con cantidad 0) no cuenta.
+     */
+    @Query("""
+            select i.producto.id as productoId, count(distinct coalesce(p.origenId, p.id)) as pedidos,
+                   sum(i.cantidad) as unidades
+            from PedidoItem i join i.pedido p
+            where p.estado = com.evamoreno.inventario.pedido.EstadoPedido.DESPACHADO
+              and p.despachadoEn >= :desde and i.cantidad > 0
+              and i.producto.id in :productoIds
+            group by i.producto.id
+            """)
+    List<VentaDeProducto> vendidoDesde(Instant desde, Collection<Long> productoIds);
 
     /**
      * Ítems de pedidos pendientes para esos productos, en el orden de la fila: en ese orden se reparte el

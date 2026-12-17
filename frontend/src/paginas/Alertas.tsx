@@ -25,6 +25,8 @@ export default function Alertas() {
   const categoriaId = Number(params.get('categoria')) || null
   const categoria = categorias.find((c) => c.id === categoriaId)
   const productosStockBajo = (stockBajo.datos ?? []).filter((p) => !categoria || p.categoriaId === categoria.id)
+  const conVentas = productosStockBajo.filter((p) => p.conVentas)
+  const sinVentas = productosStockBajo.filter((p) => !p.conVentas)
   const enPorComprar = useEnPorComprar()
 
   function cambiarParametro(clave: string, valor: string | null) {
@@ -111,21 +113,19 @@ export default function Alertas() {
               </select>
               <p className="mt-2 text-sm text-slate-500">
                 {productosStockBajo.length} {productosStockBajo.length === 1 ? 'producto' : 'productos'}
-                {categoria ? ` en ${categoria.nombre}` : ''}, primero los agotados
+                {categoria ? ` en ${categoria.nombre}` : ''}, primero los más vendidos en 3 meses
               </p>
             </div>
           )}
-          <ul className="space-y-2 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
-            {productosStockBajo.map((p) => (
-              <li key={p.id}>
-                <FilaStockBajo
-                  producto={p}
-                  enPorComprar={enPorComprar.tiene(p.id)}
-                  onAgregado={() => enPorComprar.marcar(p.id)}
-                />
-              </li>
-            ))}
-          </ul>
+          <ListaStockBajo productos={conVentas} enPorComprar={enPorComprar} />
+          {sinVentas.length > 0 && (
+            <>
+              <h2 className="mb-2 mt-5 px-1 text-sm font-semibold text-slate-600">
+                Sin ventas en 3 meses ({sinVentas.length})
+              </h2>
+              <ListaStockBajo productos={sinVentas} enPorComprar={enPorComprar} />
+            </>
+          )}
         </EstadoCarga>
       )}
 
@@ -148,6 +148,28 @@ export default function Alertas() {
         </EstadoCarga>
       )}
     </Pantalla>
+  )
+}
+
+function ListaStockBajo({
+  productos,
+  enPorComprar,
+}: {
+  productos: ProductoResumen[]
+  enPorComprar: ReturnType<typeof useEnPorComprar>
+}) {
+  return (
+    <ul className="space-y-2 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+      {productos.map((p) => (
+        <li key={p.id}>
+          <FilaStockBajo
+            producto={p}
+            enPorComprar={enPorComprar.tiene(p.id)}
+            onAgregado={() => enPorComprar.marcar(p.id)}
+          />
+        </li>
+      ))}
+    </ul>
   )
 }
 
