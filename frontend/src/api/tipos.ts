@@ -38,6 +38,12 @@ export interface ProductoResumen {
   activo: boolean
 }
 
+/** Un producto de Alertas → Stock bajo. Llegan del que salió en más pedidos al que menos. */
+export interface ProductoStockBajo extends ProductoResumen {
+  /** false: no se vendió en los últimos 3 meses (va al final, en su propio grupo) */
+  conVentas: boolean
+}
+
 // ---------------------------------------------------------------- resumen ejecutivo
 
 export type TipoPeriodo = 'MES' | 'MES_ANTERIOR' | 'ANIO' | 'RANGO'

@@ -37,6 +37,7 @@ import type {
   ProductoDatos,
   ProductoDetalle,
   ProductoResumen,
+  ProductoStockBajo,
   PropuestaFactura,
   EleccionFactura,
   Proveedor,
@@ -290,7 +291,7 @@ export const cobranzas = {
 export const DIAS_POR_VENCER = 365
 
 export const alertas = {
-  stockBajo: () => api<ProductoResumen[]>('/api/alertas/stock-bajo'),
+  stockBajo: () => api<ProductoStockBajo[]>('/api/alertas/stock-bajo'),
   porVencer: (dias = DIAS_POR_VENCER) => api<LoteAlerta[]>('/api/alertas/por-vencer', { params: { dias } }),
   vencidos: () => api<LoteAlerta[]>('/api/alertas/vencidos'),
 }
