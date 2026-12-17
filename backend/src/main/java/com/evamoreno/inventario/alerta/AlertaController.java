@@ -7,8 +7,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.evamoreno.inventario.producto.ProductoResumen;
-
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,8 +25,8 @@ public class AlertaController {
     }
 
     @GetMapping("/stock-bajo")
-    @Operation(summary = "Productos con stock igual o menor al mínimo (primero los agotados)")
-    public List<ProductoResumen> stockBajo() {
+    @Operation(summary = "Productos con stock igual o menor al mínimo (primero los más vendidos en los últimos 3 meses)")
+    public List<ProductoStockBajo> stockBajo() {
         return service.stockBajo();
     }
 
