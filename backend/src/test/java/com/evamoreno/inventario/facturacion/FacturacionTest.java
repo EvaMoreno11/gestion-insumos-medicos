@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
@@ -772,7 +773,7 @@ class FacturacionTest extends IntegracionTest {
 
         try (XSSFWorkbook libro = new XSSFWorkbook(new ByteArrayInputStream(archivos.get("Registro de ventas.xlsx")))) {
             XSSFSheet hoja = libro.getSheetAt(0);
-            DataFormatter formato = new DataFormatter();
+            DataFormatter formato = new DataFormatter(Locale.of("es", "PE"));
             List<String> filas = new ArrayList<>();
             for (int i = 0; i <= hoja.getLastRowNum(); i++) {
                 List<String> celdas = new ArrayList<>();
