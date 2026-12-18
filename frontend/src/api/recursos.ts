@@ -13,6 +13,7 @@ import type {
   EmisorPublico,
   Cobranzas,
   CobroPagado,
+  CorreccionEntrada,
   CorreccionLote,
   Despachados,
   DetallesResumen,
@@ -20,6 +21,7 @@ import type {
   DeudaProveedorDatos,
   DocumentoPedido,
   EntradaDatos,
+  EntradaDetalle,
   EntradasRegistradas,
   EstadoSesion,
   EstadoPedido,
@@ -137,6 +139,11 @@ export const movimientos = {
     pagina?: number
     tamano?: number
   }) => api<EntradasRegistradas>('/api/movimientos/entradas', { params: { tamano: 50, ...filtro } }),
+  entradaRegistrada: (id: number) => api<EntradaDetalle>(`/api/movimientos/entradas/${id}`),
+  /** Corrige la compra: el stock, las compras del Resumen y el costo. La ganancia de lo ya vendido no cambia. */
+  corregirEntrada: (id: number, datos: CorreccionEntrada) =>
+    api<EntradaDetalle>(`/api/movimientos/entradas/${id}`, { metodo: 'PUT', cuerpo: datos }),
+  eliminarEntrada: (id: number) => api<void>(`/api/movimientos/entradas/${id}`, { metodo: 'DELETE' }),
 }
 
 export const lotes = {

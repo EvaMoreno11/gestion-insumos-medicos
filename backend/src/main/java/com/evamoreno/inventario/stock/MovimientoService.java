@@ -25,8 +25,8 @@ import com.evamoreno.inventario.producto.Producto;
 import com.evamoreno.inventario.producto.ProductoRepository;
 
 /**
- * Entradas, salidas y ajustes de stock. Es el ÚNICO lugar que modifica la cantidad de un lote,
- * y cada cambio queda registrado como un Movimiento.
+ * Entradas, salidas y ajustes de stock. Es el ÚNICO lugar que modifica la cantidad de un lote, y cada cambio queda
+ * registrado como un Movimiento (salvo CorreccionEntradaService, que corrige la compra misma).
  */
 @Service
 @Transactional
@@ -223,9 +223,22 @@ public class MovimientoService {
         String numeroLote = normalizarNumeroLote(r.numeroLote());
         LocalDate vencimiento = Vencimientos.finDeMes(r.fechaVencimiento());
 
+        Lote otro = otroLoteConEseNumero(lote, numeroLote, r.unir());
+        if (r.cantidad() != lote.getCantidadActual()) {
+            String nota = TextoBusqueda.limpiar(r.nota());
+            ajustar(lote, r.cantidad(), nota == null || nota.isEmpty() ? "Corrección del lote" : nota);
+        }
+        return LoteResponse.de(renombrarOUnir(lote, otro, numeroLote, vencimiento), stock.hoy());
+    }
+
+    /**
+     * El otro lote del producto que ya tiene el número nuevo, o null si no cambia el número o está libre. Si tiene
+     * unidades y no se confirmó la unión, 409.
+     */
+    Lote otroLoteConEseNumero(Lote lote, String numeroLote, Boolean unir) {
         Lote otro = Objects.equals(numeroLote, lote.getNumeroLote()) ? null
                 : lotes.buscarPorNumeroBloqueado(lote.getProducto().getId(), numeroLote).orElse(null);
-        if (otro != null && otro.getCantidadActual() > 0 && !Boolean.TRUE.equals(r.unir())) {
+        if (otro != null && otro.getCantidadActual() > 0 && !Boolean.TRUE.equals(unir)) {
             int hay = otro.getCantidadActual();
             throw new ConflictoException("Ya existe el lote %s en este producto, con %d %s (%s). "
                     .formatted(nombre(otro), hay, hay == 1 ? "unidad" : "unidades",
@@ -233,21 +246,21 @@ public class MovimientoService {
                                     : "vence " + formatear(otro.getFechaVencimiento()))
                     + "Confirma para unir los dos en uno solo.");
         }
+        return otro;
+    }
 
-        if (r.cantidad() != lote.getCantidadActual()) {
-            String nota = TextoBusqueda.limpiar(r.nota());
-            ajustar(lote, r.cantidad(), nota == null || nota.isEmpty() ? "Corrección del lote" : nota);
-        }
+    /** Pone el número y el vencimiento correctos. Si ya era de otro lote, quedan unidos en ese otro. */
+    Lote renombrarOUnir(Lote lote, Lote otro, String numeroLote, LocalDate vencimiento) {
         if (otro == null) {
             lote.corregir(numeroLote, vencimiento);
-            return LoteResponse.de(lote, stock.hoy());
+            return lote;
         }
         // Eran el mismo lote: queda uno solo, con las unidades y el historial de los dos
         otro.absorber(lote);
         otro.corregir(numeroLote, vencimiento);
-        movimientos.findByLoteId(lote.getId()).forEach(m -> m.pasarAlLote(otro));
+        movimientos.findByLoteIdOrderById(lote.getId()).forEach(m -> m.pasarAlLote(otro));
         lotes.delete(lote);
-        return LoteResponse.de(otro, stock.hoy());
+        return otro;
     }
 
     // ------------------------------------------------------------------ historial
@@ -338,7 +351,7 @@ public class MovimientoService {
                 stock.disponible(productoId));
     }
 
-    private static String nombre(Lote lote) {
+    static String nombre(Lote lote) {
         return lote.getNumeroLote() == null ? "(sin número)" : lote.getNumeroLote();
     }
 

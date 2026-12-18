@@ -3,8 +3,11 @@ package com.evamoreno.inventario.stock;
 import java.time.LocalDate;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -25,10 +28,13 @@ public class MovimientoController {
 
     private final MovimientoService service;
     private final EntradasRegistradasService entradas;
+    private final CorreccionEntradaService correccion;
 
-    public MovimientoController(MovimientoService service, EntradasRegistradasService entradas) {
+    public MovimientoController(MovimientoService service, EntradasRegistradasService entradas,
+            CorreccionEntradaService correccion) {
         this.service = service;
         this.entradas = entradas;
+        this.correccion = correccion;
     }
 
     @PostMapping("/entrada")
@@ -75,5 +81,28 @@ public class MovimientoController {
             @RequestParam(defaultValue = "0") int pagina,
             @RequestParam(defaultValue = "30") int tamano) {
         return entradas.buscar(buscar, desde, hasta, pagina, tamano);
+    }
+
+    @GetMapping("/entradas/{id}")
+    @Operation(summary = "Una entrada registrada, con cuántas de sus unidades ya salieron")
+    public EntradaDetalle entradaRegistrada(@PathVariable Long id) {
+        return correccion.detalle(id);
+    }
+
+    @PutMapping("/entradas/{id}")
+    @Operation(summary = "Corregir una entrada mal registrada (lote, vencimiento, cantidad y costo)",
+            description = "Cambia la compra misma: el stock, las compras del Resumen y, si fue la última, el costo del "
+                    + "producto. La ganancia de lo ya vendido no cambia. La cantidad no puede ser menor que lo que ya "
+                    + "salió (409). Si el número nuevo ya es de otro lote con unidades: 409 hasta confirmar con unir.")
+    public EntradaDetalle corregirEntrada(@PathVariable Long id, @Valid @RequestBody EdicionEntradaRequest request) {
+        return correccion.corregir(id, request);
+    }
+
+    @DeleteMapping("/entradas/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Eliminar una entrada registrada por error",
+            description = "Quita sus unidades del stock y su monto de las compras. Si ya salió alguna unidad: 409.")
+    public void eliminarEntrada(@PathVariable Long id) {
+        correccion.eliminar(id);
     }
 }

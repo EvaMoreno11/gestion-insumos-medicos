@@ -17,7 +17,10 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
-/** Registro inmutable de un cambio de stock en un lote (historial / kárdex). */
+/**
+ * Registro de un cambio de stock en un lote (historial / kárdex). No cambia, con dos excepciones: al unir dos lotes
+ * que eran el mismo, y al corregir una entrada que se registró mal.
+ */
 @Entity
 @Table(name = "movimiento")
 public class Movimiento {
@@ -78,11 +81,27 @@ public class Movimiento {
     }
 
     /**
-     * Única excepción a "inmutable": al unir dos lotes que eran el mismo, su historial pasa al que queda.
-     * Así las notas de pedido ya despachadas muestran el lote corregido.
+     * Al unir dos lotes que eran el mismo, su historial pasa al que queda. Así las notas de pedido ya despachadas
+     * muestran el lote corregido. También al corregir el número de lote de una sola entrada.
      */
     void pasarAlLote(Lote destino) {
         this.lote = destino;
+    }
+
+    /** Corrige cuántas entraron y a cuánto (una entrada que se registró mal). */
+    void corregir(int cantidad, BigDecimal costoUnitario) {
+        this.cantidad = cantidad;
+        this.costoUnitario = costoUnitario;
+    }
+
+    /** Cuánto quedó en el lote después de este movimiento, recalculado al corregir una entrada anterior. */
+    void fijarStockResultante(int stockResultante) {
+        this.stockResultante = stockResultante;
+    }
+
+    /** Cuánto cambió el lote: las salidas restan, el ajuste ya lleva su signo. */
+    int unidadesConSigno() {
+        return tipo == TipoMovimiento.SALIDA ? -cantidad : cantidad;
     }
 
     /** Entrada: guarda el costo de compra de esas unidades. */

@@ -189,12 +189,12 @@ function DiaDeEntradas({
   )
 }
 
-/** Una entrada: hora, producto, lote, costo y cuánto entró. Lleva al producto. */
+/** Una entrada: hora, producto, lote, costo y cuánto entró. Al tocarla se corrige o se elimina. */
 function FilaEntrada({ entrada: e }: { entrada: EntradaRegistrada }) {
   const lote = unir(' · ', e.numeroLote && `Lote ${e.numeroLote}`, e.fechaVencimiento && `F.V. ${mesAnio(e.fechaVencimiento)}`)
   return (
     <Link
-      to={`/inventario/${e.productoId}`}
+      to={`/entrada/${e.id}`}
       className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3 active:bg-slate-50"
     >
       <span className="w-12 shrink-0 pt-0.5 text-sm text-slate-500 tabular-nums">{hora(e.fecha)}</span>
@@ -211,7 +211,13 @@ function FilaEntrada({ entrada: e }: { entrada: EntradaRegistrada }) {
         )}
         {e.nota && <span className="block text-sm break-words text-slate-500 italic">{e.nota}</span>}
       </span>
-      <span className="shrink-0 text-xl font-bold text-emerald-700 tabular-nums">+{e.cantidad}</span>
+      <span className="flex shrink-0 flex-col items-end gap-1">
+        <span className="text-xl font-bold text-emerald-700 tabular-nums">+{e.cantidad}</span>
+        <span className="text-slate-400" aria-hidden="true">
+          ✏️
+        </span>
+        <span className="sr-only">Editar</span>
+      </span>
     </Link>
   )
 }

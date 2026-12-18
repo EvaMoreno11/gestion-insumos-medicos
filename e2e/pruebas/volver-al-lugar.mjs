@@ -168,7 +168,7 @@ export default async function prueba(navegador) {
   await p.getByText(`«FILA${s}» · 45 entradas`).waitFor()
   await p.getByRole('button', { name: /^Ver 42 más/ }).click()
   const entrada = p.getByRole('link', { name: new RegExp(`FILA${s} E2E 020`) }).first()
-  await entrarYVolver(entrada, enProducto, flecha, 'Entradas')
+  await entrarYVolver(entrada, p.getByRole('heading', { name: 'Editar entrada' }), flecha, 'Entradas')
   ok('Entradas registradas: el día desplegado sigue desplegado al volver, en el mismo lugar')
 
   // ---------------------------------------------------------------- inicio: productos más vendidos

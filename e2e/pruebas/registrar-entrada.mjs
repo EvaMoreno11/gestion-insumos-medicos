@@ -1,5 +1,5 @@
 // Registrar entrada: botón ÷ del costo, pestañas Registrar | Entradas registradas, búsqueda por producto y lote,
-// fechas, volver del producto y la dirección vieja /entrada/ultimas.
+// fechas, volver de una entrada y la dirección vieja /entrada/ultimas.
 import path from 'node:path'
 import { devices } from 'playwright-core'
 import { BASE, entrar, CAPTURAS as DIR } from '../util.mjs'
@@ -164,12 +164,12 @@ export default async function prueba(navegador) {
   await buscador.fill(`guante e2e${s}`)
   await estado.filter({ hasText: '1 entrada' }).waitFor()
   await p.getByRole('link').filter({ hasText: `GUANTE E2E${s}` }).click()
-  await p.waitForURL(`**/inventario/${guante.id}`)
+  await p.getByRole('heading', { name: 'Editar entrada' }).waitFor()
   await p.goBack()
   await estado.filter({ hasText: '1 entrada' }).waitFor()
   igual(await buscador.inputValue(), `guante e2e${s}`, 'la búsqueda al volver')
   igual(await p.getByRole('tab', { name: 'Entradas registradas' }).getAttribute('aria-selected'), 'true', 'pestaña al volver')
-  ok('tocar una entrada abre el producto, y al volver sigue la misma pestaña y búsqueda')
+  ok('tocar una entrada la abre para editarla, y al volver sigue la misma pestaña y búsqueda')
 
   await p.getByRole('tab', { name: 'Registrar' }).click()
   await p.getByPlaceholder('¿Qué producto llegó?').waitFor()
