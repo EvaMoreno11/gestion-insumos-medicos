@@ -11,6 +11,7 @@ import Facturas from './paginas/Facturas'
 import Configuracion from './paginas/Configuracion'
 import Consulta from './paginas/Consulta'
 import Descargas from './paginas/Descargas'
+import EditarEntrada from './paginas/EditarEntrada'
 import EditarLote from './paginas/EditarLote'
 import Entrada from './paginas/Entrada'
 import Importar from './paginas/Importar'
@@ -74,6 +75,7 @@ function LaApp() {
         <Route path="/entrada" element={<Entrada />} />
         {/* Antes era una pantalla aparte; ahora es la pestaña "Entradas registradas" */}
         <Route path="/entrada/ultimas" element={<Navigate to="/entrada?pestana=registradas" replace />} />
+        <Route path="/entrada/:id" element={<EditarEntrada />} />
 
         <Route path="/clientes" element={<Clientes />} />
         <Route path="/clientes/nuevo" element={<ClienteFormulario />} />

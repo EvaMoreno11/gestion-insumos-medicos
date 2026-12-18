@@ -301,6 +301,39 @@ export interface EntradaRegistrada {
   productoMarca: string
 }
 
+/** Una entrada registrada, con lo que hace falta para corregirla o eliminarla */
+export interface EntradaDetalle {
+  id: number
+  fecha: string
+  productoId: number
+  productoNombre: string
+  productoPresentacion: string
+  productoMarca: string
+  unidadMedida: string
+  numeroLote: string | null
+  fechaVencimiento: string | null
+  cantidad: number
+  costoUnitario: number | null
+  /** Unidades de esta entrada que ya salieron: no se puede dejar en menos ni eliminarla si es mayor que 0 */
+  cantidadMinima: number
+  /** Cuántas entradas más tiene ese lote (el vencimiento es de todo el lote) */
+  otrasEntradasDelLote: number
+  /** Al eliminarla, el producto se queda con este costo: no hay una compra anterior de donde recuperarlo */
+  unicoCosto: boolean
+}
+
+/** Corrección de una entrada mal registrada */
+export interface CorreccionEntrada {
+  numeroLote: string | null
+  /** aaaa-mm-dd; null si no vence */
+  fechaVencimiento: string | null
+  cantidad: number
+  /** null solo en las entradas antiguas que se registraron sin costo */
+  costo: number | null
+  /** Si ya hay otro lote del producto con ese número, unirlos en uno solo */
+  unir?: boolean
+}
+
 /** Entradas de una búsqueda, con los totales de todo el resultado (no solo de la página) */
 export interface EntradasRegistradas {
   entradas: number
