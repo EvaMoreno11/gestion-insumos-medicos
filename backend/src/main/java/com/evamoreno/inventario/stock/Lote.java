@@ -21,8 +21,8 @@ import jakarta.persistence.Table;
 
 /**
  * Un lote de un producto: número de lote, fecha de vencimiento y cuántas unidades quedan.
- * La cantidad solo cambia a través de MovimientoService (los métodos que la modifican son
- * package-private), así todo cambio de stock queda registrado como un movimiento.
+ * La cantidad solo cambia a través de MovimientoService, o de CorreccionEntradaService al corregir una compra (los
+ * métodos que la modifican son package-private), así todo cambio de stock queda registrado como un movimiento.
  */
 @Entity
 @Table(name = "lote")
@@ -77,14 +77,20 @@ public class Lote {
      * 10 a S/ 5.00 + 10 a S/ 5.50 = 20 a S/ 5.25. Si el lote estaba vacío o sin costo, toma el nuevo.
      */
     void sumar(int unidades, BigDecimal costo) {
-        if (costo != null) {
-            costoPromedio = costoPromedio == null || cantidadActual <= 0
-                    ? costo
-                    : costoPromedio.multiply(BigDecimal.valueOf(cantidadActual))
-                            .add(costo.multiply(BigDecimal.valueOf(unidades)))
-                            .divide(BigDecimal.valueOf((long) cantidadActual + unidades), 4, RoundingMode.HALF_UP);
-        }
+        costoPromedio = promediar(costoPromedio, cantidadActual, unidades, costo);
         cantidadActual += unidades;
+    }
+
+    static BigDecimal promediar(BigDecimal promedio, int habia, int unidades, BigDecimal costo) {
+        if (costo == null) {
+            return promedio;
+        }
+        if (promedio == null || habia <= 0) {
+            return costo;
+        }
+        return promedio.multiply(BigDecimal.valueOf(habia))
+                .add(costo.multiply(BigDecimal.valueOf(unidades)))
+                .divide(BigDecimal.valueOf((long) habia + unidades), 4, RoundingMode.HALF_UP);
     }
 
     void restar(int unidades) {
@@ -96,6 +102,11 @@ public class Lote {
 
     void fijarCantidad(int cantidadReal) {
         cantidadActual = cantidadReal;
+    }
+
+    /** El promedio recalculado al corregir una entrada (ver RecuentoDeLote). */
+    void fijarCostoPromedio(BigDecimal costoPromedio) {
+        this.costoPromedio = costoPromedio;
     }
 
     /** Corrige el número o el vencimiento (un error al registrarlo). Las unidades no cambian. */
