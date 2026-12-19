@@ -60,7 +60,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ConflictoException.class)
     ProblemDetail conflicto(ConflictoException ex) {
-        return problema(HttpStatus.CONFLICT, "Conflicto", ex.getMessage());
+        ProblemDetail problema = problema(HttpStatus.CONFLICT, "Conflicto", ex.getMessage());
+        ex.getDatos().forEach(problema::setProperty);
+        return problema;
     }
 
     /** Respaldo: la base de datos rechazó un duplicado que el servicio no detectó antes. */

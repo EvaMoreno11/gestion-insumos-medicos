@@ -40,7 +40,8 @@ public class MovimientoController {
     @PostMapping("/entrada")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Registrar una entrada",
-            description = "Suma unidades a un lote; si el número de lote no existe para ese producto, lo crea.")
+            description = "Suma unidades a un lote; si el número de lote no existe para ese producto, lo crea. Si ya "
+                    + "existe con otro vencimiento: 409 con los datos del lote, hasta elegir cuál es el correcto.")
     public ResultadoMovimiento entrada(@Valid @RequestBody EntradaRequest request) {
         return service.registrarEntrada(request);
     }

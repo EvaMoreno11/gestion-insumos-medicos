@@ -73,7 +73,7 @@ public class MovimientoService {
         LocalDate vencimiento = Vencimientos.finDeMes(r.fechaVencimiento()); // solo cuentan el mes y el año
 
         Lote lote = lotes.buscarPorNumeroBloqueado(producto.getId(), numeroLote)
-                .map(existente -> validarMismoVencimiento(existente, vencimiento))
+                .map(existente -> conEseVencimiento(existente, vencimiento, r.corregirVencimiento()))
                 .orElseGet(() -> lotes.save(new Lote(producto, numeroLote, vencimiento)));
 
         lote.sumar(r.cantidad(), r.costo());
@@ -324,13 +324,25 @@ public class MovimientoService {
         return producto;
     }
 
-    private Lote validarMismoVencimiento(Lote existente, LocalDate fechaVencimiento) {
-        if (!Objects.equals(existente.getFechaVencimiento(), fechaVencimiento)) {
-            throw new ConflictoException("El lote %s ya está registrado con vencimiento %s; revisa la fecha"
-                    .formatted(existente.getNumeroLote() == null ? "(sin número)" : existente.getNumeroLote(),
-                            formatear(existente.getFechaVencimiento())));
+    /**
+     * El lote que ya existe, si vence en esa fecha o si se pidió corregírsela. Si no, 409 con lo que se sabe del lote,
+     * para elegir cuál de las dos fechas es la correcta. A las unidades sin número de lote no se les ofrece corregir:
+     * no se sabe si son la misma mercadería.
+     */
+    private Lote conEseVencimiento(Lote existente, LocalDate vencimiento, Boolean corregir) {
+        if (Objects.equals(existente.getFechaVencimiento(), vencimiento)) {
+            return existente;
         }
-        return existente;
+        String numeroLote = existente.getNumeroLote();
+        if (numeroLote != null && Boolean.TRUE.equals(corregir)) {
+            existente.corregir(numeroLote, vencimiento);
+            return existente;
+        }
+        String mensaje = "El lote %s ya está registrado con vencimiento %s; revisa la fecha".formatted(
+                numeroLote == null ? "(sin número)" : numeroLote, formatear(existente.getFechaVencimiento()));
+        throw new ConflictoException(mensaje, numeroLote == null ? Map.of()
+                : Map.of("loteRegistrado",
+                        LoteRegistrado.de(existente, movimientos.findByLoteIdOrderById(existente.getId()))));
     }
 
     private Lote loteDespachable(Long loteId, Producto producto, LocalDate hoy) {
