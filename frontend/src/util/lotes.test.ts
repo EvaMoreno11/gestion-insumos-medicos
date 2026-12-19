@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Lote, LoteEntregado } from '../api/tipos'
-import { opcionesDeLote, repartoEntregado, revisarReparto, todoDeUnLote } from './lotes'
+import { opcionesDeLote, repartoEntregado, resumenDeLote, revisarReparto, todoDeUnLote } from './lotes'
 
 const HOY = '2026-11-20'
 
@@ -61,5 +61,29 @@ describe('cambiar de qué lotes sale un ítem', () => {
     const revision = revisarReparto(opciones, { 1: '', 2: '120', 3: '' })
     expect(revision.suma).toBe(120)
     expect(revision.excedidos.map((o) => o.numeroLote)).toEqual(['B'])
+  })
+})
+
+describe('resumenDeLote', () => {
+  // Al mediodía, para que el día sea el mismo en cualquier zona horaria
+  const registrado = (entraron: number, quedan: number, entradas = 1) => ({
+    fechaVencimiento: '2029-01-31',
+    ultimaEntrada: entradas === 0 ? null : '2026-11-28T12:00:00Z',
+    entraron,
+    entradas,
+    quedan,
+  })
+
+  it('con una sola entrada dice cuántas entraron y cuántas quedan', () => {
+    expect(resumenDeLote(registrado(6, 0))).toBe('Entraron 6 el 28/11/2026 y ya salieron todas.')
+    expect(resumenDeLote(registrado(6, 4))).toBe('Entraron 6 el 28/11/2026 y quedan 4.')
+    expect(resumenDeLote(registrado(6, 1))).toBe('Entraron 6 el 28/11/2026 y queda 1.')
+    expect(resumenDeLote(registrado(1, 0))).toBe('Entró 1 el 28/11/2026 y ya salió.')
+  })
+
+  it('con varias dice cuándo fue la última, y sin ninguna solo lo que queda', () => {
+    expect(resumenDeLote(registrado(10, 7, 3))).toBe('Última entrada: 28/11/2026. Quedan 7.')
+    expect(resumenDeLote(registrado(10, 0, 2))).toBe('Última entrada: 28/11/2026. Ya salieron todas.')
+    expect(resumenDeLote(registrado(0, 2, 0))).toBe('Quedan 2.')
   })
 })

@@ -3,6 +3,7 @@ package com.evamoreno.inventario.stock;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.is;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -222,6 +223,77 @@ class MovimientoControllerTest extends IntegracionTest {
         entrada("L-1", hoy.plusDays(150), 2)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail", containsString("ya está registrado con vencimiento")));
+    }
+
+    private ResultActions entradaCorrigiendoLaFecha(String lote, String vence, int cantidad) throws Exception {
+        return postJson("/api/movimientos/entrada", """
+                {"productoId": %d, "numeroLote": %s, "fechaVencimiento": %s, "cantidad": %d, "costo": 5,
+                 "corregirVencimiento": true}""".formatted(productoId, lote, vence, cantidad));
+    }
+
+    @Test
+    void siElLoteTieneOtraFechaDiceCuandoEntroYCuantasQuedan() throws Exception {
+        Long lote = idLote(entrada("L-1", LocalDate.of(2029, 1, 31), 6));
+        salida(6, lote).andExpect(status().isCreated());
+
+        entrada("l-1", LocalDate.of(2029, 7, 15), 40)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.loteRegistrado.fechaVencimiento").value("2029-01-31"))
+                .andExpect(jsonPath("$.loteRegistrado.ultimaEntrada").isNotEmpty())
+                .andExpect(jsonPath("$.loteRegistrado.entraron").value(6))
+                .andExpect(jsonPath("$.loteRegistrado.entradas").value(1))
+                .andExpect(jsonPath("$.loteRegistrado.quedan").value(0));
+
+        // Con dos entradas, las unidades son las de la última
+        entrada("L-1", LocalDate.of(2029, 1, 31), 10).andExpect(status().isCreated());
+        salida(3, lote).andExpect(status().isCreated());
+        entrada("L-1", LocalDate.of(2029, 7, 15), 40)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.loteRegistrado.entraron").value(10))
+                .andExpect(jsonPath("$.loteRegistrado.entradas").value(2))
+                .andExpect(jsonPath("$.loteRegistrado.quedan").value(7));
+    }
+
+    @Test
+    void siSePideCorrigeElVencimientoDelLoteYRegistraLaEntrada() throws Exception {
+        Long lote = idLote(entrada("L-1", LocalDate.of(2029, 1, 31), 6));
+        salida(2, lote).andExpect(status().isCreated());
+
+        entradaCorrigiendoLaFecha("\"L-1\"", "\"2029-07-15\"", 40)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.movimientos[0].loteId").value(lote))
+                .andExpect(jsonPath("$.movimientos[0].fechaVencimiento").value("2029-07-31"))
+                .andExpect(jsonPath("$.stockDisponible").value(44));
+
+        mockMvc.perform(get("/api/productos/{id}", productoId))
+                .andExpect(jsonPath("$.lotes.length()").value(1))
+                .andExpect(jsonPath("$.lotes[0].cantidad").value(44))
+                .andExpect(jsonPath("$.lotes[0].fechaVencimiento").value("2029-07-31"));
+    }
+
+    @Test
+    void siLaEntradaDelLoteSeEliminoYSoloQuedaUnAjusteTambienAvisa() throws Exception {
+        ResultActions registrada = entrada("L-1", LocalDate.of(2029, 1, 31), 6);
+        Long lote = idLote(registrada);
+        Integer id = JsonPath.read(registrada.andReturn().getResponse().getContentAsString(), "$.movimientos[0].id");
+        postJson("/api/movimientos/ajuste", """
+                {"loteId": %d, "cantidadReal": 8, "nota": "Conteo"}""".formatted(lote)).andExpect(status().isCreated());
+        mockMvc.perform(delete("/api/movimientos/entradas/{id}", id)).andExpect(status().isNoContent());
+
+        entrada("L-1", LocalDate.of(2029, 7, 31), 40)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.loteRegistrado.entradas").value(0))
+                .andExpect(jsonPath("$.loteRegistrado.quedan").value(2));
+    }
+
+    @Test
+    void sinNumeroDeLoteNoSeOfreceCorregirLaFecha() throws Exception {
+        entrada(null, LocalDate.of(2029, 1, 31), 6).andExpect(status().isCreated());
+
+        entradaCorrigiendoLaFecha("null", "\"2029-07-31\"", 40)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", containsString("ya está registrado con vencimiento 01/2029")))
+                .andExpect(jsonPath("$.loteRegistrado").doesNotExist());
     }
 
     @Test

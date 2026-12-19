@@ -259,6 +259,20 @@ export interface EntradaDatos {
   /** Costo de compra por unidad (de la boleta); pasa a ser el costo del producto */
   costo: number
   nota?: string
+  /** El lote ya existe con otro vencimiento y el correcto es el de esta entrada: se corrige el del lote */
+  corregirVencimiento?: boolean
+}
+
+/** El lote que ya existe con otro vencimiento (viene en el 409 al registrar la entrada). */
+export interface LoteRegistrado {
+  fechaVencimiento: string | null
+  /** null si su entrada se eliminó y solo le quedan ajustes */
+  ultimaEntrada: string | null
+  /** Unidades de la última entrada */
+  entraron: number
+  /** Cuántas entradas tiene el lote */
+  entradas: number
+  quedan: number
 }
 
 /** Corrección de un lote mal registrado. El costo no se corrige aquí. */

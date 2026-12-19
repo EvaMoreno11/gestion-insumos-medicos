@@ -45,5 +45,14 @@ public record EntradaRequest(
 
         @Schema(example = "Compra a proveedor")
         @Size(max = 300, message = "Máximo 300 caracteres")
-        String nota) {
+        String nota,
+
+        @Schema(description = "true si el lote ya existe con otro vencimiento y el correcto es el de esta entrada: se "
+                + "corrige el del lote. Si no se envía, responde 409 con los datos del lote (loteRegistrado)")
+        Boolean corregirVencimiento) {
+
+    public EntradaRequest(Long productoId, String numeroLote, LocalDate fechaVencimiento, Integer cantidad,
+            BigDecimal costo, String nota) {
+        this(productoId, numeroLote, fechaVencimiento, cantidad, costo, nota, null);
+    }
 }

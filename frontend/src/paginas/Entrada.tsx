@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { mensajeDe } from '../api/http'
+import { ErrorApi, mensajeDe } from '../api/http'
 import { movimientos, productos } from '../api/recursos'
-import type { ProductoDetalle } from '../api/tipos'
+import type { LoteRegistrado, ProductoDetalle } from '../api/tipos'
 import { Aviso, Boton, Campo, Tarjeta } from '../componentes/basicos'
 import { CampoCosto } from '../componentes/costo'
 import { BuscadorProductos, CampoMesAnio } from '../componentes/dominio'
 import { Pantalla } from '../componentes/Pantalla'
-import { dinero, leerCosto, leerEntero, mesAnio, mesAnioAFecha, unir } from '../util/formato'
+import { VencimientoDistinto } from '../componentes/vencimientoDistinto'
+import { dinero, fechaCorta, leerCosto, leerEntero, mesAnio, mesAnioAFecha, unir } from '../util/formato'
 import EntradasRegistradas from './EntradasRegistradas'
 
 const PESTANAS = [
@@ -60,6 +61,14 @@ interface Registrada {
   cantidad: number
   costo: number
   stock: number
+  /** Si también se corrigió el vencimiento de lo que ya estaba registrado de ese lote */
+  corregido: string | null
+}
+
+function textoCorregido({ entradas, ultimaEntrada }: LoteRegistrado): string {
+  return entradas === 1
+    ? `También se corrigió la del ${fechaCorta(ultimaEntrada)}`
+    : 'También se corrigió lo anterior de ese lote'
 }
 
 /**
@@ -76,6 +85,7 @@ function Registrar() {
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [registradas, setRegistradas] = useState<Registrada[]>([])
+  const [rechazo, setRechazo] = useState<{ lote: string; vencimiento: string; registrado: LoteRegistrado }>()
 
   /** Al elegir el producto, el costo viene lleno con el último de compra: solo se cambia si varió. */
   function mostrar(p: ProductoDetalle) {
@@ -84,6 +94,7 @@ function Registrar() {
     setVencimiento('')
     setCantidad('')
     setCosto(p.costo === null ? '' : String(p.costo))
+    setRechazo(undefined)
   }
 
   async function elegir(id: number) {
@@ -123,19 +134,27 @@ function Registrar() {
     costoValido !== null &&
     costoValido >= 0
 
-  async function guardar() {
+  // Al cambiar el lote o la fecha, la pregunta ya no va: vuelve el botón Guardar
+  const conOtraFecha =
+    rechazo?.lote === lote && rechazo.vencimiento === vencimiento ? rechazo.registrado : undefined
+
+  /** @param decision lo que se eligió cuando el lote ya estaba registrado con otro vencimiento */
+  async function guardar(decision?: { registrado: LoteRegistrado; corregir: boolean }) {
     if (!producto || fecha === undefined || cantidadValida === null || costoValido === null) {
       return
     }
+    const corregir = decision?.corregir === true
     setOcupado(true)
     setError(null)
+    setRechazo(undefined)
     try {
       const resultado = await movimientos.entrada({
         productoId: producto.id,
         numeroLote: lote.trim() === '' ? null : lote.trim(),
-        fechaVencimiento: fecha,
+        fechaVencimiento: decision && !corregir ? decision.registrado.fechaVencimiento : fecha,
         cantidad: cantidadValida,
         costo: costoValido,
+        corregirVencimiento: corregir,
       })
       const movimiento = resultado.movimientos[0]
       setRegistradas((anteriores) => [
@@ -146,12 +165,18 @@ function Registrar() {
           cantidad: cantidadValida,
           costo: costoValido,
           stock: resultado.stockDisponible,
+          corregido: corregir ? textoCorregido(decision.registrado) : null,
         },
         ...anteriores,
       ])
       setProducto(undefined) // listo para el siguiente producto
     } catch (e) {
-      setError(mensajeDe(e))
+      const registrado = e instanceof ErrorApi ? e.datos.loteRegistrado : undefined
+      if (registrado) {
+        setRechazo({ lote, vencimiento, registrado: registrado as LoteRegistrado })
+      } else {
+        setError(mensajeDe(e))
+      }
     } finally {
       setOcupado(false)
     }
@@ -231,6 +256,7 @@ function Registrar() {
                     valor={vencimiento}
                     onCambio={setVencimiento}
                     error={fecha === undefined ? 'Escribe mes y año: 03/2027' : undefined}
+                    dudoso={conOtraFecha !== undefined}
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -252,9 +278,17 @@ function Registrar() {
                     }
                   />
                 </div>
-                <Boton type="submit" ancho disabled={!listo || ocupado}>
-                  {ocupado ? 'Guardando…' : 'Guardar y siguiente'}
-                </Boton>
+                {conOtraFecha && listo ? (
+                  <VencimientoDistinto
+                    registrado={conOtraFecha}
+                    nuevo={fecha}
+                    onElegir={(corregir) => void guardar({ registrado: conOtraFecha, corregir })}
+                  />
+                ) : (
+                  <Boton type="submit" ancho disabled={!listo || ocupado}>
+                    {ocupado ? 'Guardando…' : 'Guardar y siguiente'}
+                  </Boton>
+                )}
               </form>
             </Tarjeta>
           )}
@@ -279,6 +313,9 @@ function Registrar() {
                           `${dinero(r.costo)} c/u`,
                         )}
                       </span>
+                      {r.corregido && (
+                        <span className="mt-1 block text-sm font-semibold text-emerald-700">✓ {r.corregido}</span>
+                      )}
                     </span>
                     <span className="shrink-0 text-right">
                       <span className="block text-lg font-bold text-emerald-800">+{r.cantidad}</span>

@@ -162,11 +162,11 @@ export default async function prueba(navegador) {
   ok('"📅 Elegir fechas" filtra solo hoy y la × las quita')
 
   await buscador.fill(`guante e2e${s}`)
-  await estado.filter({ hasText: '1 entrada' }).waitFor()
+  await estado.filter({ hasText: /· 1 entrada ·/ }).waitFor()
   await p.getByRole('link').filter({ hasText: `GUANTE E2E${s}` }).click()
   await p.getByRole('heading', { name: 'Editar entrada' }).waitFor()
   await p.goBack()
-  await estado.filter({ hasText: '1 entrada' }).waitFor()
+  await estado.filter({ hasText: /· 1 entrada ·/ }).waitFor()
   igual(await buscador.inputValue(), `guante e2e${s}`, 'la búsqueda al volver')
   igual(await p.getByRole('tab', { name: 'Entradas registradas' }).getAttribute('aria-selected'), 'true', 'pestaña al volver')
   ok('tocar una entrada la abre para editarla, y al volver sigue la misma pestaña y búsqueda')
