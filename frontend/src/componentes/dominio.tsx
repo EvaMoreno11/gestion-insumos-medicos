@@ -414,14 +414,18 @@ export function CampoMesAnio({
   valor,
   onCambio,
   error,
+  dudoso,
 }: {
   valor: string
   onCambio: (valor: string) => void
   error?: string
+  /** Se marca en ámbar: hay que confirmar la fecha */
+  dudoso?: boolean
 }) {
   return (
     <Campo
       etiqueta="Vencimiento"
+      className={dudoso ? 'border-amber-500!' : ''}
       inputMode="numeric"
       placeholder="MM/AAAA"
       autoComplete="off"

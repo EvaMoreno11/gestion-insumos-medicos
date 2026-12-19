@@ -10,12 +10,20 @@ export class ErrorApi extends Error {
   status: number
   /** Errores de validación por campo, p. ej. { nombre: "El nombre es obligatorio" } */
   errores: Record<string, string>
+  /** La respuesta completa: algunos conflictos (409) traen con qué chocaron, para ofrecer cómo resolverlo */
+  datos: Record<string, unknown>
 
-  constructor(mensaje: string, status: number, errores: Record<string, string> = {}) {
+  constructor(
+    mensaje: string,
+    status: number,
+    errores: Record<string, string> = {},
+    datos: Record<string, unknown> = {},
+  ) {
     super(mensaje)
     this.name = 'ErrorApi'
     this.status = status
     this.errores = errores
+    this.datos = datos
   }
 }
 
@@ -54,7 +62,7 @@ export function interpretarError(status: number, cuerpo: unknown): ErrorApi {
     problema.detail ||
     problema.title ||
     (status >= 500 ? 'El servidor no responde. Intenta de nuevo en un momento.' : `Error ${status}`)
-  return new ErrorApi(mensaje, status, errores)
+  return new ErrorApi(mensaje, status, errores, problema)
 }
 
 /** Evento que se emite cuando la API responde 401: la app vuelve a mostrar la pantalla de entrada. */

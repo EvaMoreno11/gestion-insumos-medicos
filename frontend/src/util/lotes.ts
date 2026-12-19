@@ -1,4 +1,5 @@
-import type { Lote, LoteEntregado } from '../api/tipos'
+import type { Lote, LoteEntregado, LoteRegistrado } from '../api/tipos'
+import { fechaCorta, unir } from './formato'
 
 /** Un lote del que puede salir un ítem al corregir de qué lotes salió. */
 export interface OpcionLote {
@@ -77,4 +78,18 @@ export function revisarReparto(opciones: OpcionLote[], reparto: Reparto) {
     /** Lo que se envía al servidor: solo los lotes con unidades */
     lotes: opciones.filter((o) => asignado(o) > 0).map((o) => ({ loteId: o.loteId, cantidad: asignado(o) })),
   }
+}
+
+/** Cuándo entró un lote ya registrado y qué queda de él: "Entraron 6 el 28/11/2026 y ya salieron todas." */
+export function resumenDeLote({ ultimaEntrada, entraron, entradas, quedan }: LoteRegistrado): string {
+  const queda = quedan === 0 ? 'ya salieron todas' : quedan === 1 ? 'queda 1' : `quedan ${quedan}`
+  if (entradas === 1) {
+    const entro = entraron === 1 ? 'Entró 1' : `Entraron ${entraron}`
+    return `${entro} el ${fechaCorta(ultimaEntrada)} y ${entraron === 1 && quedan === 0 ? 'ya salió' : queda}.`
+  }
+  return unir(
+    ' ',
+    ultimaEntrada && `Última entrada: ${fechaCorta(ultimaEntrada)}.`,
+    queda[0].toUpperCase() + queda.slice(1) + '.',
+  )
 }
